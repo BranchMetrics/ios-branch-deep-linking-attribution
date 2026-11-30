@@ -30,8 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 ///    real cold launch.
 ///
 /// Delivery waits for `BranchDidStartSessionNotification` so a synthetic activity always lands
-/// after the launch-time automatic open, never racing it, with a ten-second fallback --
-/// matching `TestBedDeepLinkTestHook`.
+/// after the launch-time automatic open, never racing it, with a ten-second fallback.
 ///
 /// Exercises the SDK's handling of a Spotlight activity, not the OS delivering one: an unsigned
 /// simulator build has no route for a real Spotlight-tap handoff. The cold call also runs after

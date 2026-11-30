@@ -29,6 +29,7 @@ on:
       - "scripts/check_no_stickiness.py"
       - "scripts/test_check_no_stickiness.py"
       - "scripts/run_no_stickiness.sh"
+      - "scripts/run_cold_launch.sh"
   pull_request:
     # No base filter: this gate runs on a PR against any base, so a PR
     # stacked on a feature branch (not directly on 4.0.0-beta.*) still gets
@@ -54,6 +55,7 @@ on:
       - "scripts/check_no_stickiness.py"
       - "scripts/test_check_no_stickiness.py"
       - "scripts/run_no_stickiness.sh"
+      - "scripts/run_cold_launch.sh"
   workflow_dispatch:
     inputs:
       runner:
@@ -209,6 +211,32 @@ jobs:
           ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkInstalledWireValidationTest \
           OUTPUT_LOG=wire-cold_https.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
+      # cold_uriScheme: a scheme URL starts the TestBed from LaunchServices on a
+      # device that already has the app. The driver reinstalls the TestBed and
+      # ends its first launch, so the URL opens a new process. Only receipt
+      # lines are printed; the capture stays in /tmp/c2 and is never uploaded.
+      - name: Capture cold_uriScheme
+        id: c2capture
+        continue-on-error: true
+        env:
+          DERIVED_DATA_DIR: ./DerivedData
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          BUNDLE_ID: io.branch.sdk.Branch-TestBed
+          OUTPUT_DIR: /tmp/c2
+          COLD_EXPECT_RUNTIME: iOS-18-5
+          COLD_URL: branchtest://open?l1_scenario=cold_uriScheme
+          CAPTURE_NAME: wire-cold_uriScheme
+        run: |
+          # Same reason as the hot step below: a stale marker disarms this gate.
+          rm -f /tmp/c2-runtime-missing
+          rc=0
+          ./scripts/run_cold_launch.sh > /tmp/c2-driver.txt 2>&1 || rc=$?
+          grep -E '^(RUNTIME=|consent key: |settled after |installed: |process ended$|openurl attempt |launched from the URL$|openURL markers: |ERROR: )' /tmp/c2-driver.txt || true
+          if grep -q '^ERROR: no available .* on runtime ' /tmp/c2-driver.txt; then
+            touch /tmp/c2-runtime-missing
+          fi
+          [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
+
       # hot_uriScheme on the same device. The driver reinstalls the TestBed,
       # so the install capture above is already copied out. Only receipt lines
       # are printed; the captures stay in /tmp/h2 and are never uploaded.
@@ -317,6 +345,34 @@ jobs:
           check cold_firstInstall wire-cold_firstInstall.txt
           check cold_https wire-cold_https.txt
           exit $rc
+
+      # The C2 contract and the delivered URL, on the cold launch's whole capture.
+      - name: Validate cold_uriScheme
+        id: c2
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: /tmp/c2
+          COLD_URL: branchtest://open?l1_scenario=cold_uriScheme
+        run: |
+          tag="[cold_uriScheme]"
+          # Same carve-out as the hot step: the marker means the image, not the SDK.
+          if [ -f /tmp/c2-runtime-missing ]; then
+            echo "$tag not run: no simulator on the expected runtime" | tee /tmp/c2-output.txt
+            exit 0
+          fi
+          if [ "${{ steps.c2capture.outcome }}" != "success" ]; then
+            echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/c2-output.txt
+            exit 1
+          fi
+          rc=0
+          python3 scripts/validate_l1_logs.py "$OUTPUT_DIR/wire-cold_uriScheme.txt" --scenario cold_uriScheme \
+            --url "$COLD_URL" > /tmp/c2-validate.txt 2>&1 || rc=1
+          grep -E '^(FAILED:|--- VALIDATION)' /tmp/c2-validate.txt \
+            | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/c2-output.txt
+          if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/c2-output.txt; then
+            echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/c2-output.txt
+          fi
+          exit "$rc"
 
       # The wire contract counts the delivery delta, and the marker checker
       # proves the app stayed foreground across it. Both print payloads or
@@ -443,6 +499,15 @@ jobs:
             echo "| scenario group | status |"
             echo "| --- | --- |"
             no_runtime="the runner has no simulator on the expected runtime"
+            if [ -f /tmp/c2-runtime-missing ]; then
+              c2_text="cold_uriScheme not run: $no_runtime"
+            elif [ "${{ steps.c2.outcome }}" = "success" ]; then
+              c2_text="cold_uriScheme pass"
+            elif [ "${{ steps.c2.outcome }}" = "failure" ]; then
+              c2_text="cold_uriScheme fail, see failures below"
+            else
+              c2_text="cold_uriScheme not run"
+            fi
             if [ "${{ steps.ns.outputs.result }}" = "pass" ]; then
               ns_text="no_stickiness pass"
             elif [ "${{ steps.ns.outputs.result }}" = "fail" ]; then
@@ -455,10 +520,10 @@ jobs:
               ns_text="no_stickiness not run: the runner killed the backgrounded process"
             fi
             if [ "${{ steps.validate.outcome }}" = "success" ]; then
-              echo "| Cold | cold_https and cold_firstInstall pass |"
+              echo "| Cold | cold_https and cold_firstInstall pass; $c2_text |"
               echo "| Negative and guards | install passes, $ns_text, the rest not implemented |"
             else
-              echo "| Cold | see failures below |"
+              echo "| Cold | see failures below; $c2_text |"
               echo "| Negative and guards | $ns_text, the rest not implemented |"
             fi
             hot_defer="hot_https_foreground not run: a GitHub runner does not route Universal Links to the simulator"
@@ -484,9 +549,10 @@ jobs:
               echo "| Hot | hot_uriScheme not run; $hot_defer |"
             fi
             echo
-            if [ "${{ steps.validate.outcome }}" = "success" ] && [ "${{ steps.h2.outcome }}" = "success" ] && [ "${{ steps.w2.outcome }}" = "success" ] && [ "${{ steps.ns.outcome }}" = "success" ]; then
+            if [ "${{ steps.validate.outcome }}" = "success" ] && [ "${{ steps.h2.outcome }}" = "success" ] && [ "${{ steps.w2.outcome }}" = "success" ] && [ "${{ steps.ns.outcome }}" = "success" ] && [ "${{ steps.c2.outcome }}" = "success" ]; then
               skipped=""
-              if [ -f /tmp/h2-runtime-missing ]; then skipped="hot_uriScheme"; fi
+              if [ -f /tmp/c2-runtime-missing ]; then skipped="cold_uriScheme"; fi
+              if [ -f /tmp/h2-runtime-missing ]; then skipped="${skipped:+$skipped and }hot_uriScheme"; fi
               if [ -f /tmp/w2-runtime-missing ]; then skipped="${skipped:+$skipped and }warm_uriScheme"; fi
               if [ "${{ steps.ns.outputs.result }}" = "not_run" ]; then skipped="${skipped:+$skipped and }no_stickiness"; fi
               echo "Result: **PASS**${skipped:+ ($skipped not run)}"
@@ -494,7 +560,7 @@ jobs:
               echo "Result: **FAIL**"
               echo
               echo '```'
-              cat /tmp/l1-output.txt /tmp/h2-output.txt /tmp/w2-output.txt /tmp/ns-output.txt 2>/dev/null | grep '^FAILED:' || echo "(no FAILED lines; see the job log)"
+              cat /tmp/l1-output.txt /tmp/c2-output.txt /tmp/h2-output.txt /tmp/w2-output.txt /tmp/ns-output.txt 2>/dev/null | grep '^FAILED:' || echo "(no FAILED lines; see the job log)"
               echo '```'
               # Only the run_l1_instrumented captures are rendered; the
               # hot_uriScheme captures stay in /tmp/h2 and off the page.
@@ -533,6 +599,10 @@ jobs:
 
       # After the upload, so a hot_uriScheme-only or warm_uriScheme-only failure
       # uploads nothing.
+      - name: Fail the job if cold_uriScheme failed
+        if: steps.c2.outcome == 'failure'
+        run: exit 1
+
       - name: Fail the job if hot_uriScheme failed
         if: steps.h2.outcome == 'failure'
         run: exit 1

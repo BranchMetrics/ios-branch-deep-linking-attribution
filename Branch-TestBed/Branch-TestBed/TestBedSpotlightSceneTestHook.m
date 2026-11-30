@@ -4,27 +4,9 @@
 //
 
 #import "TestBedSpotlightSceneTestHook.h"
+#import "TestBedDeepLinkTestHook.h"
 @import BranchSDK;
 @import CoreSpotlight;
-
-#if DEBUG
-// UISceneConnectionOptions has no public initializer (+new and -init are both NS_UNAVAILABLE in
-// UISceneOptions.h). +alloc is not, so an instance can still be made by never sending it -init.
-// Both accessors the SDK reads are overridden below, so nothing ever reads the superclass's
-// (never-run-init) internal state.
-@interface TestBedFakeSceneConnectionOptions : UISceneConnectionOptions
-@property (nonatomic, strong, nullable) NSSet<NSUserActivity *> *stubbedUserActivities;
-@end
-
-@implementation TestBedFakeSceneConnectionOptions
-- (NSSet<NSUserActivity *> *)userActivities {
-    return self.stubbedUserActivities ?: [NSSet set];
-}
-- (NSSet<UIOpenURLContext *> *)URLContexts {
-    return [NSSet set];
-}
-@end
-#endif
 
 @implementation TestBedSpotlightSceneTestHook
 
@@ -53,8 +35,8 @@
 }
 
 // Delivers `deliver` once `BranchDidStartSessionNotification` fires, or after a ten-second
-// fallback if it never does -- matching TestBedDeepLinkTestHook's own delivery gate, so a
-// synthetic activity always lands after the launch-time automatic open, never racing it.
+// fallback if it never does, so a synthetic activity always lands after the launch-time
+// automatic open, never racing it.
 + (void)deliverAfterSessionStart:(dispatch_block_t)deliver {
     __block BOOL delivered = NO;
     __block id observer = nil;

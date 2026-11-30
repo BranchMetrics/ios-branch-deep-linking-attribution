@@ -8,6 +8,7 @@
 
 #import "SceneDelegate.h"
 #import "AppDelegate.h"
+#import "TestBedDeepLinkTestHook.h"
 @import BranchSDK;
 
 extern AppDelegate *appDelegate;
@@ -30,15 +31,20 @@ willConnectToSession:(UISceneSession *)session
     self.window.rootViewController = rootViewController;
     [self.window makeKeyAndVisible];
 
-    // Only request deep link data when a URL or activity is present.
     if (connectionOptions.URLContexts.count) {
         [appDelegate logLifecycleMarker:@"openURL"];
     }
-    if (connectionOptions.userActivities.count || connectionOptions.URLContexts.count) {
-        [[Branch sharedInstance] requestDeepLinkDataWithSceneOptions:connectionOptions
-                                                                scene:scene
-                                                             callback:nil];
-    }
+
+    // The launch's only deep link request: with the link iOS handed to this scene, or with none.
+    UISceneConnectionOptions *branchOptions = connectionOptions;
+#if DEBUG
+    branchOptions = [TestBedDeepLinkTestHook connectionOptionsByAddingTestLink:connectionOptions];
+#endif
+    [[Branch sharedInstance] requestDeepLinkDataWithSceneOptions:branchOptions
+                                                            scene:scene
+                                                         callback:^(NSDictionary * _Nullable params, NSError * _Nullable error) {
+        NSLog(@"%@", params);
+    }];
 }
 
 // Warm open via a custom URL scheme, e.g. `xcrun simctl openurl <udid> "branchtest://..."`

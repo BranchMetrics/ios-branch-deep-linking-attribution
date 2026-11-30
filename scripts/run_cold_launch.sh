@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+#
+# Cold-launch driver for the iOS Branch SDK TestBed (cold_uriScheme).
+#
+# Installs the TestBed and launches it once with no link, so the cold launch is
+# an open on an installed app, as in cold_https. Ends the process, then opens
+# COLD_URL with `simctl openurl`: LaunchServices starts the TestBed with the URL
+# in its scene connection options, as iOS does. Copies branchlogs.txt once the
+# launch settles. The app deletes branchlogs.txt on every launch, so the capture
+# holds the cold launch only. Validate cold_uriScheme with:
+#
+#   validate_l1_logs.py "$OUTPUT_DIR/wire-cold_uriScheme.txt" \
+#       --scenario cold_uriScheme --url "$COLD_URL"
+#
+# Required env:
+#   COLD_EXPECT_RUNTIME - runtime the device must be on, for example iOS-18-5
+#   COLD_URL            - URL that starts the cold launch
+#   CAPTURE_NAME        - capture file name without .txt, for example wire-cold_uriScheme
+# Optional env:
+#   DERIVED_DATA_DIR   - build-for-testing output (default ./DerivedData)
+#   SIM_NAME           - simulator device name (default "iPhone 16 Plus")
+#   SIM_UDID           - select this device instead of matching SIM_NAME
+#   BUNDLE_ID          - TestBed bundle id (default io.branch.sdk.Branch-TestBed)
+#   OUTPUT_DIR          - where the capture goes (default .)
+#   SETTLE_S            - seconds the log must stay unchanged (default 10)
+#   SETTLE_MAX_S        - give up settling after this many seconds (default 120)
+#   OPENURL_MAX_S       - retry budget for LaunchServices error 115 (default 120)
+
+set -euo pipefail
+
+: "${COLD_EXPECT_RUNTIME:?COLD_EXPECT_RUNTIME is required, for example iOS-18-5}"
+: "${COLD_URL:?COLD_URL is required}"
+: "${CAPTURE_NAME:?CAPTURE_NAME is required, for example wire-cold_uriScheme}"
+DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-./DerivedData}"
+SIM_NAME="${SIM_NAME:-iPhone 16 Plus}"
+SIM_UDID="${SIM_UDID:-}"
+BUNDLE_ID="${BUNDLE_ID:-io.branch.sdk.Branch-TestBed}"
+OUTPUT_DIR="${OUTPUT_DIR:-.}"
+SETTLE_S="${SETTLE_S:-10}"
+SETTLE_MAX_S="${SETTLE_MAX_S:-120}"
+OPENURL_MAX_S="${OPENURL_MAX_S:-120}"
+
+# The consent SpringBoard otherwise asks for on the first `simctl openurl` of the scheme.
+APPROVAL_DOMAIN="com.apple.launchservices.schemeapproval"
+APPROVAL_KEY="com.apple.CoreSimulator.CoreSimulatorBridge-->${COLD_URL%%:*}"
+
+fail() { echo "ERROR: $*"; exit 1; }
+
+# 1. Device on exactly COLD_EXPECT_RUNTIME. The same name can exist on several runtimes.
+selection=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+name, udid, expected = sys.argv[1], sys.argv[2], sys.argv[3]
+for runtime, devices in json.load(sys.stdin)["devices"].items():
+    if not runtime.endswith("." + expected):
+        continue
+    for d in devices:
+        if d.get("isAvailable") and (d["udid"] == udid if udid else d.get("name") == name):
+            print(d["udid"], runtime.rsplit(".", 1)[-1])
+            sys.exit(0)
+sys.exit(1)
+' "$SIM_NAME" "$SIM_UDID" "$COLD_EXPECT_RUNTIME") \
+    || fail "no available ${SIM_UDID:+device with SIM_UDID}${SIM_UDID:-'$SIM_NAME'} on runtime $COLD_EXPECT_RUNTIME"
+udid=${selection% *}
+echo "RUNTIME=${selection#* }"
+
+# 2. Boot.
+xcrun simctl boot "$udid" 2>/dev/null || true
+xcrun simctl bootstatus "$udid" -b >/dev/null
+
+# 3. Seed consent. It survives an uninstall, so once per device is enough.
+xcrun simctl spawn "$udid" defaults write "$APPROVAL_DOMAIN" "$APPROVAL_KEY" -string "$BUNDLE_ID"
+approval=$(xcrun simctl spawn "$udid" defaults read "$APPROVAL_DOMAIN" "$APPROVAL_KEY" 2>/dev/null) || approval=""
+[ "$approval" = "$BUNDLE_ID" ] || fail "consent key did not read back"
+echo "consent key: set"
+
+# 4. Fresh install of the single built TestBed.
+shopt -s nullglob
+apps=("$DERIVED_DATA_DIR"/Build/Products/*-iphonesimulator/Branch-TestBed.app)
+shopt -u nullglob
+[ "${#apps[@]}" -eq 1 ] || fail "expected one Branch-TestBed.app under $DERIVED_DATA_DIR/Build/Products, found ${#apps[@]}"
+xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
+xcrun simctl uninstall "$udid" "$BUNDLE_ID" 2>/dev/null || true
+xcrun simctl install "$udid" "${apps[0]}"
+
+log_path() {
+    local container
+    container=$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" data 2>/dev/null) || return 1
+    echo "$container/Documents/branchlogs.txt"
+}
+
+app_pid() {
+    xcrun simctl spawn "$udid" launchctl list 2>/dev/null \
+        | awk -v label="UIKitApplication:$BUNDLE_ID" 'index($3, label) == 1 { print $1 }'
+}
+
+# Waits until the log is non-empty and its size unchanged for SETTLE_S; $1 names what failed to settle.
+wait_settled() {
+    local what="${1:-branchlogs.txt}" path size last=-1 same=0 elapsed=0
+    while [ "$elapsed" -lt "$SETTLE_MAX_S" ]; do
+        size=0
+        if path=$(log_path) && [ -f "$path" ]; then size=$(stat -f %z "$path" 2>/dev/null) || size=0; fi
+        if [ "$size" -gt 0 ] && [ "$size" = "$last" ]; then same=$((same + 1)); else same=0; fi
+        last=$size
+        if [ "$same" -ge "$SETTLE_S" ]; then echo "settled after ${elapsed}s"; return 0; fi
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
+    fail "$what did not settle within ${SETTLE_MAX_S}s"
+}
+
+# 5. A first launch with no link, so the TestBed is installed and holds its tokens.
+xcrun simctl launch "$udid" "$BUNDLE_ID" >/dev/null
+wait_settled "the first launch"
+grep -qE '\[BranchLog\] Got https?://[^ ]+/v3/events/open Request:' "$(log_path)" \
+    || fail "the first launch sent no /v3/events/open"
+echo "installed: first launch sent /v3/events/open"
+
+# 6. End the process, so the URL starts a new one.
+xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
+waited=0
+while [ -n "$(app_pid)" ]; do
+    [ "$waited" -lt 10 ] || fail "TestBed still running after terminate"
+    sleep 1
+    waited=$((waited + 1))
+done
+echo "process ended"
+if stale=$(log_path); then rm -f "$stale"; fi
+
+# 7. Deliver, retrying while LaunchServices is still settling after boot.
+attempt=0
+start=$SECONDS
+while :; do
+    attempt=$((attempt + 1))
+    rc=0
+    output=$(xcrun simctl openurl "$udid" "$COLD_URL" 2>&1) || rc=$?
+    echo "openurl attempt $attempt exit=$rc"
+    [ "$rc" -eq 0 ] && break
+    if [[ $output != *Code=115* ]]; then
+        reason=""
+        [[ $output =~ Domain=[A-Za-z]+\ Code=-?[0-9]+ ]] && reason=${BASH_REMATCH[0]}
+        fail "openurl failed: $reason"
+    fi
+    [ $((SECONDS - start + 10)) -le "$OPENURL_MAX_S" ] || fail "openurl still returned Code=115 after ${OPENURL_MAX_S}s"
+    sleep 10
+done
+
+# 8. The URL must have started the TestBed; wait for the launch to settle and copy it.
+waited=0
+until [[ $(app_pid) =~ ^[0-9]+$ ]]; do
+    [ "$waited" -lt 30 ] || fail "TestBed did not launch from the URL"
+    sleep 1
+    waited=$((waited + 1))
+done
+echo "launched from the URL"
+wait_settled
+mkdir -p "$OUTPUT_DIR"
+capture="$OUTPUT_DIR/$CAPTURE_NAME.txt"
+cp "$(log_path)" "$capture"
+
+# 9. The scene delegate logs one openURL marker when a scheme URL arrives in its connection options.
+if [[ ! $COLD_URL =~ ^https?: ]]; then
+    markers=$(grep -c '\[TestBedLifecycle\] openURL' "$capture" || true)
+    echo "openURL markers: $markers"
+    [ "$markers" -eq 1 ] || fail "expected one openURL marker in the cold launch, found $markers"
+fi

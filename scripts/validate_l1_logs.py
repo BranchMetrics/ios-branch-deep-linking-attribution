@@ -211,8 +211,8 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #   max_counts      endpoint -> most requests allowed, for an endpoint absent
 #                   from counts.
 #
-# `cold_https`, `cold_firstInstall`, `warm_uriScheme`, `hot_uriScheme` and
-# `attribution_none` are test-plan scenarios. `install` and `deeplink` are not
+# `cold_https`, `cold_uriScheme`, `cold_firstInstall`, `warm_uriScheme`,
+# `hot_uriScheme` and `attribution_none` are test-plan scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
@@ -222,10 +222,11 @@ SCENARIO_CONTRACTS = {
     # counts and required-field presence, so only the endpoint half is
     # covered here.
     #
-    # One `/v3/deeplink` is expected: `requestDeepLinkDataWithLaunchOptions:`
-    # is a required AppDelegate call, and with no URL or user activity in the
-    # launch options it sends the nil-URL deferred lookup ahead of the open.
-    # A launch that carries a link early-returns instead (see cold_https).
+    # One `/v3/deeplink` is expected: the TestBed's only launch call is
+    # `requestDeepLinkDataWithSceneOptions:scene:callback:` in the scene
+    # delegate, and with no URL or user activity in the connection options it
+    # sends a `/v3/deeplink` with no URL ahead of the open. A launch that
+    # carries a link sends the link's `/v3/deeplink` instead (see cold_https).
     "install": {
         "counts": {"/v3/events/open": 1, "/v3/deeplink": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
@@ -243,10 +244,11 @@ SCENARIO_CONTRACTS = {
         "fields": {},
     },
     # cold_https: a Universal Link delivered into a freshly launched
-    # process. One open, not two: a real cold Universal Link launch puts the
-    # user activity in launchOptions, so `requestDeepLinkDataWithLaunchOptions:`
-    # returns early and sends no nil-URL deferred lookup. That lookup and the
-    # launch open behind it are what used to make this two. What remains is
+    # process. One open, not two: iOS hands a cold Universal Link to a
+    # scene-based app in the scene's connection options, and the TestBed makes
+    # one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`,
+    # with them, so no `/v3/deeplink` without a URL goes out. A second launch
+    # call from the app delegate is what used to make this two. What remains is
     # the resolution and the open that attributes it, which carries
     # `link_data`. The plan also asks that the resolution carry the link; that
     # is a field-level assertion this layer does not make, as with
@@ -262,15 +264,28 @@ SCENARIO_CONTRACTS = {
     # cold_firstInstall: the same launch on a device with no prior install.
     # There is no install endpoint on this line -- install is decided client
     # side by randomizedBundleToken == nil and posts to /v3/events/open like
-    # any other. One open, as in cold_https and for the same reason: the user
-    # activity in launchOptions suppresses the nil-URL lookup and the launch
-    # open behind it. That one open is the install, carrying `link_data` and
+    # any other. One open, as in cold_https and for the same reason: the link
+    # arrives in the scene's connection options, so the launch sends no
+    # `/v3/deeplink` without a URL and no open ahead of the link's. That one open is the install, carrying `link_data` and
     # no token, and the token's absence is what separates this scenario from
     # cold_https.
     "cold_firstInstall": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {"/v3/events/open": {"randomized_bundle_token": 0}},
+    },
+    # cold_uriScheme: a scheme URL that starts the TestBed from LaunchServices
+    # (run_cold_launch.sh), on a device that already has the app. The URL
+    # arrives in the scene's connection options, so, as in cold_https, the
+    # launch sends one `/v3/deeplink` carrying the URL and then the open that
+    # attributes it. --url checks both carry the delivered URL.
+    "cold_uriScheme": {
+        "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
+        "order": (("/v3/deeplink", "/v3/events/open"),),
+        "fields": {
+            "/v3/deeplink": {"external_intent_uri": 1, "universal_link_url": 0},
+            "/v3/events/open": {"link_data": 1, "randomized_bundle_token": 1},
+        },
     },
     # hot_uriScheme: a scheme URL opened into the foregrounded app, counted on
     # the delivery delta (--pre).
