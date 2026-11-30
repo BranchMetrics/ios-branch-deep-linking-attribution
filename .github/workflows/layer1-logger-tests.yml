@@ -237,6 +237,53 @@ jobs:
           fi
           [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
 
+      # organic_open: the TestBed relaunched with no link on a device that
+      # already has the app; the same driver as cold_uriScheme, without a URL.
+      - name: Capture organic_open
+        id: n1capture
+        continue-on-error: true
+        env:
+          DERIVED_DATA_DIR: ./DerivedData
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          BUNDLE_ID: io.branch.sdk.Branch-TestBed
+          OUTPUT_DIR: /tmp/n1
+          COLD_EXPECT_RUNTIME: iOS-18-5
+          CAPTURE_NAME: wire-organic_open
+        run: |
+          # Same reason as the hot step below: a stale marker disarms this gate.
+          rm -f /tmp/n1-runtime-missing
+          rc=0
+          ./scripts/run_cold_launch.sh > /tmp/n1-driver.txt 2>&1 || rc=$?
+          grep -E '^(RUNTIME=|settled after |installed: |process ended$|launched with arguments: |ERROR: )' /tmp/n1-driver.txt || true
+          if grep -q '^ERROR: no available .* on runtime ' /tmp/n1-driver.txt; then
+            touch /tmp/n1-runtime-missing
+          fi
+          [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
+
+      # attribution_none: the same relaunch at consumer-protection level NONE,
+      # with a link (-testAttributionLevel, -testDeepLinkURL).
+      - name: Capture attribution_none
+        id: n3capture
+        continue-on-error: true
+        env:
+          DERIVED_DATA_DIR: ./DerivedData
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          BUNDLE_ID: io.branch.sdk.Branch-TestBed
+          OUTPUT_DIR: /tmp/n3
+          COLD_EXPECT_RUNTIME: iOS-18-5
+          CAPTURE_NAME: wire-attribution_none
+          COLD_LAUNCH_ARGS: -testAttributionLevel NONE -testDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b
+        run: |
+          # Same reason as the hot step below: a stale marker disarms this gate.
+          rm -f /tmp/n3-runtime-missing
+          rc=0
+          ./scripts/run_cold_launch.sh > /tmp/n3-driver.txt 2>&1 || rc=$?
+          grep -E '^(RUNTIME=|settled after |installed: |process ended$|launched with arguments: |ERROR: )' /tmp/n3-driver.txt || true
+          if grep -q '^ERROR: no available .* on runtime ' /tmp/n3-driver.txt; then
+            touch /tmp/n3-runtime-missing
+          fi
+          [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
+
       # hot_uriScheme on the same device. The driver reinstalls the TestBed,
       # so the install capture above is already copied out. Only receipt lines
       # are printed; the captures stay in /tmp/h2 and are never uploaded.
@@ -374,6 +421,60 @@ jobs:
           fi
           exit "$rc"
 
+      # The N1 contract on the relaunch's whole capture.
+      - name: Validate organic_open
+        id: n1
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: /tmp/n1
+        run: |
+          tag="[organic_open]"
+          # Same carve-out as the hot step: the marker means the image, not the SDK.
+          if [ -f /tmp/n1-runtime-missing ]; then
+            echo "$tag not run: no simulator on the expected runtime" | tee /tmp/n1-output.txt
+            exit 0
+          fi
+          if [ "${{ steps.n1capture.outcome }}" != "success" ]; then
+            echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/n1-output.txt
+            exit 1
+          fi
+          rc=0
+          python3 scripts/validate_l1_logs.py "$OUTPUT_DIR/wire-organic_open.txt" --scenario organic_open \
+            > /tmp/n1-validate.txt 2>&1 || rc=1
+          grep -E '^(FAILED:|--- VALIDATION)' /tmp/n1-validate.txt \
+            | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/n1-output.txt
+          if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/n1-output.txt; then
+            echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/n1-output.txt
+          fi
+          exit "$rc"
+
+      # The N3 contract on the NONE relaunch's whole capture.
+      - name: Validate attribution_none
+        id: n3
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: /tmp/n3
+        run: |
+          tag="[attribution_none]"
+          # Same carve-out as the hot step: the marker means the image, not the SDK.
+          if [ -f /tmp/n3-runtime-missing ]; then
+            echo "$tag not run: no simulator on the expected runtime" | tee /tmp/n3-output.txt
+            exit 0
+          fi
+          if [ "${{ steps.n3capture.outcome }}" != "success" ]; then
+            echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/n3-output.txt
+            exit 1
+          fi
+          rc=0
+          python3 scripts/validate_l1_logs.py "$OUTPUT_DIR/wire-attribution_none.txt" --scenario attribution_none \
+            > /tmp/n3-validate.txt 2>&1 || rc=1
+          grep -E '^(FAILED:|--- VALIDATION)' /tmp/n3-validate.txt \
+            | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/n3-output.txt
+          if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/n3-output.txt; then
+            echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/n3-output.txt
+          fi
+          exit "$rc"
+
       # The wire contract counts the delivery delta, and the marker checker
       # proves the app stayed foreground across it. Both print payloads or
       # counts, so only their verdict lines reach the log.
@@ -508,6 +609,24 @@ jobs:
             else
               c2_text="cold_uriScheme not run"
             fi
+            if [ -f /tmp/n1-runtime-missing ]; then
+              n1_text="organic_open not run: $no_runtime"
+            elif [ "${{ steps.n1.outcome }}" = "success" ]; then
+              n1_text="organic_open pass"
+            elif [ "${{ steps.n1.outcome }}" = "failure" ]; then
+              n1_text="organic_open fail, see failures below"
+            else
+              n1_text="organic_open not run"
+            fi
+            if [ -f /tmp/n3-runtime-missing ]; then
+              n3_text="attribution_none not run: $no_runtime"
+            elif [ "${{ steps.n3.outcome }}" = "success" ]; then
+              n3_text="attribution_none pass"
+            elif [ "${{ steps.n3.outcome }}" = "failure" ]; then
+              n3_text="attribution_none fail, see failures below"
+            else
+              n3_text="attribution_none not run"
+            fi
             if [ "${{ steps.ns.outputs.result }}" = "pass" ]; then
               ns_text="no_stickiness pass"
             elif [ "${{ steps.ns.outputs.result }}" = "fail" ]; then
@@ -521,10 +640,10 @@ jobs:
             fi
             if [ "${{ steps.validate.outcome }}" = "success" ]; then
               echo "| Cold | cold_https and cold_firstInstall pass; $c2_text |"
-              echo "| Negative and guards | install passes, $ns_text, the rest not implemented |"
+              echo "| Negative and guards | install passes, $n1_text, $n3_text, $ns_text, the rest not implemented |"
             else
               echo "| Cold | see failures below; $c2_text |"
-              echo "| Negative and guards | $ns_text, the rest not implemented |"
+              echo "| Negative and guards | $n1_text, $n3_text, $ns_text, the rest not implemented |"
             fi
             hot_defer="hot_https_foreground not run: a GitHub runner does not route Universal Links to the simulator"
             hot_retake="measure hot_uriScheme on the new runtime, then update H2_EXPECT_RUNTIME"
@@ -549,9 +668,11 @@ jobs:
               echo "| Hot | hot_uriScheme not run; $hot_defer |"
             fi
             echo
-            if [ "${{ steps.validate.outcome }}" = "success" ] && [ "${{ steps.h2.outcome }}" = "success" ] && [ "${{ steps.w2.outcome }}" = "success" ] && [ "${{ steps.ns.outcome }}" = "success" ] && [ "${{ steps.c2.outcome }}" = "success" ]; then
+            if [ "${{ steps.validate.outcome }}" = "success" ] && [ "${{ steps.h2.outcome }}" = "success" ] && [ "${{ steps.w2.outcome }}" = "success" ] && [ "${{ steps.ns.outcome }}" = "success" ] && [ "${{ steps.c2.outcome }}" = "success" ] && [ "${{ steps.n1.outcome }}" = "success" ] && [ "${{ steps.n3.outcome }}" = "success" ]; then
               skipped=""
               if [ -f /tmp/c2-runtime-missing ]; then skipped="cold_uriScheme"; fi
+              if [ -f /tmp/n1-runtime-missing ]; then skipped="${skipped:+$skipped and }organic_open"; fi
+              if [ -f /tmp/n3-runtime-missing ]; then skipped="${skipped:+$skipped and }attribution_none"; fi
               if [ -f /tmp/h2-runtime-missing ]; then skipped="${skipped:+$skipped and }hot_uriScheme"; fi
               if [ -f /tmp/w2-runtime-missing ]; then skipped="${skipped:+$skipped and }warm_uriScheme"; fi
               if [ "${{ steps.ns.outputs.result }}" = "not_run" ]; then skipped="${skipped:+$skipped and }no_stickiness"; fi
@@ -560,7 +681,7 @@ jobs:
               echo "Result: **FAIL**"
               echo
               echo '```'
-              cat /tmp/l1-output.txt /tmp/c2-output.txt /tmp/h2-output.txt /tmp/w2-output.txt /tmp/ns-output.txt 2>/dev/null | grep '^FAILED:' || echo "(no FAILED lines; see the job log)"
+              cat /tmp/l1-output.txt /tmp/c2-output.txt /tmp/n1-output.txt /tmp/n3-output.txt /tmp/h2-output.txt /tmp/w2-output.txt /tmp/ns-output.txt 2>/dev/null | grep '^FAILED:' || echo "(no FAILED lines; see the job log)"
               echo '```'
               # Only the run_l1_instrumented captures are rendered; the
               # hot_uriScheme captures stay in /tmp/h2 and off the page.
@@ -601,6 +722,14 @@ jobs:
       # uploads nothing.
       - name: Fail the job if cold_uriScheme failed
         if: steps.c2.outcome == 'failure'
+        run: exit 1
+
+      - name: Fail the job if organic_open failed
+        if: steps.n1.outcome == 'failure'
+        run: exit 1
+
+      - name: Fail the job if attribution_none failed
+        if: steps.n3.outcome == 'failure'
         run: exit 1
 
       - name: Fail the job if hot_uriScheme failed

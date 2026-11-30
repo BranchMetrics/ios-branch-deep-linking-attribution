@@ -212,7 +212,8 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #                   from counts.
 #
 # `cold_https`, `cold_uriScheme`, `cold_firstInstall`, `warm_uriScheme`,
-# `hot_uriScheme` and `attribution_none` are test-plan scenarios. `install` and `deeplink` are not
+# `hot_uriScheme`, `organic_open` and `attribution_none` are test-plan
+# scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
@@ -231,6 +232,19 @@ SCENARIO_CONTRACTS = {
         "counts": {"/v3/events/open": 1, "/v3/deeplink": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {},
+    },
+    # organic_open: a launch with no link on a device that already has the app
+    # (run_cold_launch.sh with no URL). The launch call sends its /v3/deeplink
+    # with no URL, then the open. Neither carries a link: an open with
+    # `link_data` would credit this launch to a link that did not drive it. The
+    # open carries the token, which separates it from the install run.
+    "organic_open": {
+        "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
+        "order": (("/v3/deeplink", "/v3/events/open"),),
+        "fields": {
+            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0},
+            "/v3/events/open": {"link_data": 0, "randomized_bundle_token": 1},
+        },
     },
     # attribution_none: a link resolved while the consumer-protection level
     # is NONE. Resolution is exempt from the NONE gate and the attributed open
