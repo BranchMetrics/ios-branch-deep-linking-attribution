@@ -42,8 +42,8 @@ which endpoints must not appear, and the order between them. There is no global
 rule any more — a scenario that requires an open says so in its contract.
 
 ```bash
-# install: the run the harness drives, one open preceded by the nil-URL
-# deferred lookup that requestDeepLinkDataWithLaunchOptions: sends
+# install: the run the harness drives, one open preceded by the /v3/deeplink
+# with no URL that the launch call sends when the launch carries no link
 ./scripts/run_l1_instrumented.sh
 python3 scripts/validate_l1_logs.py branchlogs.txt --scenario install
 
@@ -56,13 +56,29 @@ python3 scripts/validate_l1_logs.py branchlogs-deeplink.txt --scenario deeplink
 
 ```bash
 # cold_https / cold_firstInstall: a Universal Link into a cold launch. The
-# TestBed puts the link in launchOptions (TestBedDeepLinkTestHook), as iOS does,
-# so requestDeepLinkDataWithLaunchOptions: sends no nil-URL lookup. Expect one
-# /v3/deeplink; cold_https then has 1 open, cold_firstInstall 2.
+# TestBed puts the link in the scene's connection options
+# (TestBedDeepLinkTestHook), as iOS does for a scene-based app, so the launch
+# sends no /v3/deeplink without a URL. Expect one /v3/deeplink, then one open.
 ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkInstalledWireValidationTest \
 OUTPUT_LOG=wire-cold_https.txt ./scripts/run_l1_instrumented.sh
 python3 scripts/validate_l1_logs.py wire-cold_https.txt --scenario cold_https
 ```
+
+```bash
+# cold_uriScheme: a scheme URL that starts the TestBed from LaunchServices on a
+# device that already has the app (simctl openurl into an ended process).
+# Expect one /v3/deeplink carrying the URL in external_intent_uri, then one open
+# carrying link_data.
+COLD_EXPECT_RUNTIME=iOS-18-5 COLD_URL='branchtest://open?l1_scenario=cold_uriScheme' \
+CAPTURE_NAME=wire-cold_uriScheme OUTPUT_DIR=/tmp/c2 ./scripts/run_cold_launch.sh
+python3 scripts/validate_l1_logs.py /tmp/c2/wire-cold_uriScheme.txt \
+  --scenario cold_uriScheme --url 'branchtest://open?l1_scenario=cold_uriScheme'
+```
+
+The TestBed makes one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`
+in `SceneDelegate`'s `scene:willConnectToSession:options:`, with or without a link.
+A second launch call from the app delegate sent a `/v3/deeplink` with no URL and
+an open ahead of the link's on every cold launch from a link.
 
 An unrecognised or missing `--scenario` exits 2, so a typo in a CI matrix
 cannot silently validate a capture against nothing.
@@ -82,9 +98,9 @@ Install and open both post to `/v3/events/open`:
 
 `/v3/events/open` is mandatory: every session posts one, so a capture
 without it is a broken capture and fails the run. `/v3/deeplink` is only
-emitted when a Branch link is resolved, or by the nil-URL deferred lookup
-that `requestDeepLinkDataWithLaunchOptions:` sends when the launch carries no
-link. The install contract requires that one lookup before the open.
+emitted when a Branch link is resolved, or with no URL by the launch call
+when the launch carries no link. The install contract requires that one
+`/v3/deeplink` before the open.
 
 ## What gets validated
 

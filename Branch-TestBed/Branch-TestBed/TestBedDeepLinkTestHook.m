@@ -5,6 +5,17 @@
 
 #import "TestBedDeepLinkTestHook.h"
 
+#if DEBUG
+@implementation TestBedFakeSceneConnectionOptions
+- (NSSet<NSUserActivity *> *)userActivities {
+    return self.stubbedUserActivities ?: [NSSet set];
+}
+- (NSSet<UIOpenURLContext *> *)URLContexts {
+    return [NSSet set];
+}
+@end
+#endif
+
 @implementation TestBedDeepLinkTestHook
 
 #if DEBUG
@@ -24,56 +35,26 @@
 }
 #endif
 
-+ (nullable NSDictionary *)launchOptionsByAddingTestLink:(nullable NSDictionary *)launchOptions {
++ (nullable UISceneConnectionOptions *)connectionOptionsByAddingTestLink:(nullable UISceneConnectionOptions *)connectionOptions {
 #if DEBUG
     NSURL *url = [self testLinkURL];
     if (url == nil) {
-        return launchOptions;
-    }
-
-    // On a real cold Universal Link launch iOS puts the activity in the launch
-    // options, and the SDK reads that key to skip the nil-URL deferred lookup.
-    // The test link arrives later through continueUserActivity:, so without
-    // this the launch would send a lookup of its own ahead of the link's.
-    NSMutableDictionary *options = [launchOptions mutableCopy] ?: [NSMutableDictionary dictionary];
-    NSUserActivity *activity =
-        [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
-    activity.webpageURL = url;
-    options[UIApplicationLaunchOptionsUserActivityDictionaryKey] = @{
-        UIApplicationLaunchOptionsUserActivityTypeKey: NSUserActivityTypeBrowsingWeb,
-        @"UIApplicationLaunchOptionsUserActivityKey": activity,
-    };
-    return options;
-#else
-    return launchOptions;
-#endif
-}
-
-+ (void)installIfRequested:(UIApplication *)application {
-#if DEBUG
-    NSURL *url = [self testLinkURL];
-    if (url == nil) {
-        return;
+        return connectionOptions;
     }
 
     NSLog(@"[TestHook] -testDeepLinkURL received: %@", url);
 
-    // Approximates a cold Universal Link launch: delivered after launch returns,
-    // with the activity already in launchOptions (see
-    // launchOptionsByAddingTestLink:). Nothing is queued ahead of the link, so
-    // there is no session start to wait for.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSUserActivity *activity =
-            [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
-        activity.webpageURL = url;
+    NSUserActivity *activity =
+        [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
+    activity.webpageURL = url;
 
-        NSLog(@"[TestHook] Delivering synthetic continueUserActivity: %@", url);
-        [application.delegate application:application
-                    continueUserActivity:activity
-                      restorationHandler:^(NSArray<id<UIUserActivityRestoring>> *_Nullable restorableObjects) {
-                          NSLog(@"[TestHook] Synthetic continueUserActivity restorationHandler called");
-                      }];
-    });
+    TestBedFakeSceneConnectionOptions *options = [TestBedFakeSceneConnectionOptions alloc];
+    options.stubbedUserActivities = [NSSet setWithObject:activity];
+
+    NSLog(@"[TestHook] Delivering the link in the scene connection options: %@", url);
+    return options;
+#else
+    return connectionOptions;
 #endif
 }
 

@@ -3,8 +3,8 @@
 //  Branch-TestBed
 //
 //  Test-only hook that simulates a Universal Link arrival, so the
-//  DeepLink*HybridTest and ColdLink*WireValidationTest cases can drive a
-//  deep link from XCUITest.
+//  ColdLink*WireValidationTest cases and the no_stickiness driver can drive a
+//  deep link without the system routing one.
 //  DEBUG builds only.
 //
 
@@ -12,29 +12,31 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if DEBUG
+/// A `UISceneConnectionOptions` stand-in for handing a synthetic launch to the SDK.
+/// `UISceneConnectionOptions` has no public initializer (`+new` and `-init` are both
+/// NS_UNAVAILABLE), so an instance is made with `+alloc` alone and never sent `-init`. Both
+/// accessors the SDK reads are overridden, so nothing reads the superclass's state.
+@interface TestBedFakeSceneConnectionOptions : UISceneConnectionOptions
+/// Returned by `-userActivities`; an empty set when nil.
+@property (nonatomic, strong, nullable) NSSet<NSUserActivity *> *stubbedUserActivities;
+@end
+#endif
+
 @interface TestBedDeepLinkTestHook : NSObject
 
-/// Returns `launchOptions` carrying the `-testDeepLinkURL` link as a user
-/// activity, the way iOS does on a cold Universal Link launch. Returns the
-/// input unchanged when the argument is absent or not a valid URL.
+/// Returns `connectionOptions` with the `-testDeepLinkURL` link added as a web-browsing user
+/// activity, the way iOS hands a cold Universal Link to a scene-based app. Returns the input
+/// unchanged when the argument is absent or not a valid URL, and in release builds.
 ///
-/// Pass the result to `requestDeepLinkDataWithLaunchOptions:callback:`. With
-/// a link in the launch options the SDK sends no nil-URL deferred lookup, so
-/// the link is the only `/v3/deeplink` of the launch.
-+ (nullable NSDictionary *)launchOptionsByAddingTestLink:(nullable NSDictionary *)launchOptions;
-
-/// Delivers a synthetic Universal Link if the app was launched with
-/// `-testDeepLinkURL <url>`, and does nothing otherwise. The URL is wrapped in
-/// an `NSUserActivity` and passed to the delegate's
-/// `application:continueUserActivity:restorationHandler:`.
+/// Pass the result to `requestDeepLinkDataWithSceneOptions:scene:callback:`. With the link in the
+/// connection options the launch sends one `/v3/deeplink` carrying the link and no
+/// `/v3/deeplink` without a URL.
 ///
-/// Delivery is queued on the main queue and runs after launch returns,
-/// approximating a cold Universal Link launch.
-///
-/// Exercises the SDK's handling of a link, not the OS delivering one (no
-/// LaunchServices or associated-domains routing). The argument is read only at
-/// launch, so a running process must be relaunched to receive a link.
-+ (void)installIfRequested:(UIApplication *)application;
+/// Exercises the SDK's handling of a link, not the OS delivering one (no LaunchServices or
+/// associated-domains routing). The argument is read only at launch, so a running process must
+/// be relaunched to receive a link.
++ (nullable UISceneConnectionOptions *)connectionOptionsByAddingTestLink:(nullable UISceneConnectionOptions *)connectionOptions;
 
 @end
 

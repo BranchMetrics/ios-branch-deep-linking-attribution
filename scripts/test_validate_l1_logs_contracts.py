@@ -225,6 +225,99 @@ class HotHttpsForegroundContractTests(unittest.TestCase):
         self.assertIn("captured 2", errors[0])
 
 
+# The URL the cold_uriScheme fixtures were captured with.
+COLD_SCHEME_URL = "branchtest://open?l1_scenario=cold_uriScheme"
+
+
+class ColdUriSchemeContractTests(unittest.TestCase):
+    """cold_uriScheme: a scheme URL that starts the TestBed sends one /v3/deeplink, then one open."""
+
+    def test_the_cold_capture_passes(self):
+        # A scheme URL opened with simctl openurl into a TestBed whose process had ended.
+        self.assertEqual(_validate("cold_uriScheme.txt", "cold_uriScheme"), [])
+
+    def test_both_requests_carry_the_delivered_url(self):
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "cold_uriScheme.txt"))
+        self.assertEqual(v.assert_delivered_url(entries, COLD_SCHEME_URL), [])
+
+    def test_two_launch_calls_fail(self):
+        # The TestBed before EMT-4387: the app delegate's launch call sent a /v3/deeplink with
+        # no URL and an open, then the scene delegate's sent the URL's /v3/deeplink and open.
+        errors = _validate("cold_uriScheme_two_launch_calls.txt", "cold_uriScheme")
+        self.assertIn("Expected 1 '/v3/deeplink' request(s), captured 2.", errors)
+        self.assertIn("Expected 1 '/v3/events/open' request(s), captured 2.", errors)
+
+    def test_a_deeplink_without_external_intent_uri_fails(self):
+        errors = _validate(
+            "cold_uriScheme.txt", "cold_uriScheme", drop=("/v3/deeplink", "external_intent_uri")
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("'/v3/deeplink' request(s) to carry 'external_intent_uri'", errors[0])
+
+    def test_a_deeplink_carrying_a_universal_link_fails(self):
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "cold_uriScheme.txt"))
+        entries[0]["request"]["universal_link_url"] = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("cold_uriScheme"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("No '/v3/deeplink' request may carry 'universal_link_url'", errors[0])
+
+    def test_an_open_without_link_data_fails(self):
+        errors = _validate(
+            "cold_uriScheme.txt", "cold_uriScheme", drop=("/v3/events/open", "link_data")
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("'/v3/events/open' request(s) to carry 'link_data'", errors[0])
+
+    def test_an_install_shaped_open_fails(self):
+        # The driver launches the TestBed once before the URL, so the cold open carries the token.
+        errors = _validate(
+            "cold_uriScheme.txt", "cold_uriScheme", drop=("/v3/events/open", "randomized_bundle_token")
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("to carry 'randomized_bundle_token'", errors[0])
+
+
+class ColdUriSchemeWiringTests(unittest.TestCase):
+    """The contract protects nothing unless the TestBed makes one launch call and the workflow runs C2."""
+
+    def _read(self, *parts):
+        with open(os.path.join(REPO_ROOT, *parts)) as f:
+            return f.read()
+
+    def _step(self, workflow, name):
+        return workflow.split(f"- name: {name}\n", 1)[-1].split("\n      - name: ", 1)[0]
+
+    def test_the_testbed_makes_one_launch_call_from_the_scene_delegate(self):
+        testbed = ("Branch-TestBed", "Branch-TestBed")
+        # A second launch call in the app delegate sends a /v3/deeplink with no URL and an open
+        # ahead of the link's (cold_uriScheme_two_launch_calls.txt).
+        self.assertNotIn("requestDeepLinkDataWithLaunchOptions:", self._read(*testbed, "AppDelegate.m"))
+        scene_delegate = self._read(*testbed, "SceneDelegate.m")
+        self.assertEqual(scene_delegate.count("requestDeepLinkDataWithSceneOptions:"), 1)
+        # Made whether or not the connection options carry a link, so a launch without one
+        # still sends its /v3/deeplink and open (the install contract).
+        self.assertNotIn("connectionOptions.userActivities.count ||", scene_delegate)
+        self.assertIn("connectionOptionsByAddingTestLink:connectionOptions", scene_delegate)
+
+    def test_the_workflow_captures_and_validates_cold_uriScheme(self):
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        capture = self._step(workflow, "Capture cold_uriScheme")
+        self.assertIn("./scripts/run_cold_launch.sh", capture)
+        self.assertIn("CAPTURE_NAME: wire-cold_uriScheme", capture)
+        step = self._step(workflow, "Validate cold_uriScheme")
+        self.assertIn(
+            'validate_l1_logs.py "$OUTPUT_DIR/wire-cold_uriScheme.txt" --scenario cold_uriScheme', step
+        )
+        self.assertIn('--url "$COLD_URL"', step)
+        # Without the capture-outcome check a failed driver would still be validated.
+        self.assertIn("steps.c2capture.outcome", step)
+        self.assertEqual(workflow.count(f"COLD_URL: {COLD_SCHEME_URL}"), 2)
+        self.assertEqual(workflow.count('- "scripts/run_cold_launch.sh"'), 2)
+        self.assertIn("if: steps.c2.outcome == 'failure'", workflow)
+        self.assertIn("$c2_text", self._step(workflow, "Write run summary"))
+
+
 def _fixture_bytes(name):
     with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
         return f.read()
