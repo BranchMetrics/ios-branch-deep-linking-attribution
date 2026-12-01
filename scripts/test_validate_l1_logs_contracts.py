@@ -413,6 +413,122 @@ class NegativeScenarioWiringTests(unittest.TestCase):
         self.assertIn("setConsumerProtectionAttributionLevel:level resetSession:NO", hook)
 
 
+def _late_entries():
+    return v.parse_branch_logs(os.path.join(FIXTURE_DIR, "late_userActivity.txt"))
+
+
+def _validate_n4(entries):
+    with redirect_stdout(io.StringIO()):
+        return v.validate_entries(entries, v.contract_for("late_userActivity"))
+
+
+def _opens(entries):
+    return [e for e in entries if e["uri"] == "/v3/events/open"]
+
+
+class PositionedFieldsTests(unittest.TestCase):
+    """A `fields` key such as /v3/events/open[0] holds one request to the rule."""
+
+    CONTRACT = {
+        "counts": {},
+        "order": (),
+        "fields": {"/v3/events/open[0]": {"link_data": 0}, "/v3/events/open[-1]": {"link_data": 1}},
+    }
+
+    def test_each_position_is_judged_alone(self):
+        # Two opens, only the last carrying link_data: a count of 1 of 2 on the whole
+        # endpoint could not say which one did.
+        self.assertEqual(v.assert_contract(_late_entries(), self.CONTRACT), [])
+
+    def test_a_missing_position_fails(self):
+        contract = {"counts": {}, "order": (), "fields": {"/v3/events/open[2]": {"link_data": 0}}}
+        errors = v.assert_contract(_late_entries(), contract)
+        self.assertEqual(
+            errors, ["Expected a '/v3/events/open[2]' request, but 2 '/v3/events/open' request(s) were captured."]
+        )
+
+    def test_the_error_names_the_position(self):
+        entries = _late_entries()
+        _opens(entries)[0]["request"]["link_data"] = {"~referring_link": "https://bnctestbed.app.link/x"}
+        errors = v.assert_contract(entries, self.CONTRACT)
+        self.assertEqual(errors, ["No '/v3/events/open[0]' request may carry 'link_data', but 1 of 1 did."])
+
+
+class LateUserActivityContractTests(unittest.TestCase):
+    """late_userActivity: the link arrives after the launch's open and is credited once, on its own open."""
+
+    def test_the_late_delivery_capture_passes(self):
+        # Launch with no link, then -testLateDeepLinkURL through scene:continueUserActivity:.
+        self.assertEqual(_validate("late_userActivity.txt", "late_userActivity"), [])
+
+    def test_a_second_attributed_open_fails(self):
+        # The defect N4 exists for: the launch's open, already reported, credited to the link too.
+        entries = _late_entries()
+        _opens(entries)[0]["request"]["link_data"] = _opens(entries)[-1]["request"]["link_data"]
+        errors = _validate_n4(entries)
+        self.assertEqual(errors, ["No '/v3/events/open[0]' request may carry 'link_data', but 1 of 1 did."])
+
+    def test_a_link_credited_to_the_launch_instead_fails(self):
+        entries = _late_entries()
+        _opens(entries)[0]["request"]["link_data"] = _opens(entries)[-1]["request"].pop("link_data")
+        errors = _validate_n4(entries)
+        self.assertIn("No '/v3/events/open[0]' request may carry 'link_data', but 1 of 1 did.", errors)
+        self.assertIn("Expected 1 of the '/v3/events/open[-1]' request(s) to carry 'link_data', but 0 of 1 did.", errors)
+
+    def test_a_late_deeplink_without_the_link_fails(self):
+        entries = _late_entries()
+        [e for e in entries if e["uri"] == "/v3/deeplink"][-1]["request"].pop("universal_link_url")
+        errors = _validate_n4(entries)
+        self.assertEqual(
+            errors, ["Expected 1 of the '/v3/deeplink[-1]' request(s) to carry 'universal_link_url', but 0 of 1 did."]
+        )
+
+    def test_two_launch_calls_are_not_a_late_delivery(self):
+        # Both /v3/deeplink requests ahead of both opens is two launch calls, not a link that
+        # arrived after the launch's open; the order rule tells them apart.
+        errors = _validate("cold_uriScheme_two_launch_calls.txt", "late_userActivity")
+        self.assertIn("Expected a '/v3/deeplink' request after a '/v3/events/open' one.", errors)
+
+
+class LateUserActivityWiringTests(unittest.TestCase):
+    """The contract protects nothing unless the TestBed delivers late and the workflow runs N4."""
+
+    def _read(self, *parts):
+        with open(os.path.join(REPO_ROOT, *parts)) as f:
+            return f.read()
+
+    def _step(self, workflow, name):
+        return workflow.split(f"- name: {name}\n", 1)[-1].split("\n      - name: ", 1)[0]
+
+    def test_the_workflow_captures_and_validates_late_userActivity(self):
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        capture = self._step(workflow, "Capture late_userActivity")
+        self.assertIn("./scripts/run_cold_launch.sh", capture)
+        self.assertIn("COLD_LAUNCH_ARGS: -testLateDeepLinkURL https://", capture)
+        self.assertIn("COLD_EXPECT_MARKER: continueUserActivity", capture)
+        step = self._step(workflow, "Validate late_userActivity")
+        self.assertIn(
+            'validate_l1_logs.py "$OUTPUT_DIR/wire-late_userActivity.txt" --scenario late_userActivity', step
+        )
+        self.assertIn("steps.n4capture.outcome", step)
+        self.assertIn("if: steps.n4.outcome == 'failure'", workflow)
+        summary = self._step(workflow, "Write run summary")
+        self.assertIn("$ns_text, $n4_text |", summary)
+
+    def test_the_testbed_delivers_the_late_link_after_an_open_completes(self):
+        testbed = ("Branch-TestBed", "Branch-TestBed")
+        app_delegate = self._read(*testbed, "AppDelegate.m")
+        launch = app_delegate.split("didFinishLaunchingWithOptions:", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("[TestBedDeepLinkTestHook installLateDeliveryIfRequested];", launch)
+        hook = self._read(*testbed, "TestBedDeepLinkTestHook.m")
+        late = hook.split("+ (void)installLateDeliveryIfRequested {", 1)[1].split("\n}\n", 1)[0]
+        # Gated on the notification the SDK posts when an open completes, with no timed
+        # fallback, so the delivery is late by construction and never races the launch.
+        self.assertIn("addObserverForName:BranchDidStartSessionNotification", late)
+        self.assertNotIn("dispatch_after", late)
+        self.assertIn("[sceneDelegate scene:scene continueUserActivity:activity]", late)
+
+
 def _fixture_bytes(name):
     with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
         return f.read()

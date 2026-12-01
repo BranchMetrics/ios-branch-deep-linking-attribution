@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Cold-launch driver for the iOS Branch SDK TestBed (cold_uriScheme,
-# organic_open, attribution_none).
+# organic_open, attribution_none, late_userActivity).
 #
 # Installs the TestBed and launches it once with no link, so the cold launch is
 # an open on an installed app, as in cold_https. Ends the process, then starts
@@ -22,6 +22,8 @@
 #   COLD_URL            - URL that starts the cold launch through LaunchServices
 #   COLD_LAUNCH_ARGS    - launch arguments for `simctl launch` when COLD_URL is unset,
 #                         for example "-testAttributionLevel NONE -testDeepLinkURL <url>"
+#   COLD_EXPECT_MARKER  - a TestBed lifecycle marker the capture must hold exactly once,
+#                         for example continueUserActivity
 #   DERIVED_DATA_DIR   - build-for-testing output (default ./DerivedData)
 #   SIM_NAME           - simulator device name (default "iPhone 16 Plus")
 #   SIM_UDID           - select this device instead of matching SIM_NAME
@@ -45,6 +47,7 @@ SETTLE_MAX_S="${SETTLE_MAX_S:-120}"
 OPENURL_MAX_S="${OPENURL_MAX_S:-120}"
 COLD_URL="${COLD_URL:-}"
 COLD_LAUNCH_ARGS="${COLD_LAUNCH_ARGS:-}"
+COLD_EXPECT_MARKER="${COLD_EXPECT_MARKER:-}"
 
 # The consent SpringBoard otherwise asks for on the first `simctl openurl` of the scheme.
 APPROVAL_DOMAIN="com.apple.launchservices.schemeapproval"
@@ -176,4 +179,11 @@ if [ -n "$COLD_URL" ] && [[ ! $COLD_URL =~ ^https?: ]]; then
     markers=$(grep -c '\[TestBedLifecycle\] openURL' "$capture" || true)
     echo "openURL markers: $markers"
     [ "$markers" -eq 1 ] || fail "expected one openURL marker in the cold launch, found $markers"
+fi
+
+# 10. A lifecycle marker the scenario delivers through, exactly once.
+if [ -n "$COLD_EXPECT_MARKER" ]; then
+    markers=$(grep -c "\[TestBedLifecycle\] $COLD_EXPECT_MARKER" "$capture" || true)
+    echo "$COLD_EXPECT_MARKER markers: $markers"
+    [ "$markers" -eq 1 ] || fail "expected one $COLD_EXPECT_MARKER marker in the cold launch, found $markers"
 fi

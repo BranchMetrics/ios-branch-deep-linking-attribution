@@ -4,6 +4,7 @@
 //
 
 #import "TestBedDeepLinkTestHook.h"
+@import BranchSDK;
 
 #if DEBUG
 @implementation TestBedFakeSceneConnectionOptions
@@ -55,6 +56,50 @@
     return options;
 #else
     return connectionOptions;
+#endif
+}
+
++ (void)installLateDeliveryIfRequested {
+#if DEBUG
+    NSString *urlString = [[NSUserDefaults standardUserDefaults] stringForKey:@"testLateDeepLinkURL"];
+    if (urlString.length == 0) {
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (url == nil) {
+        NSLog(@"[TestHook] -testLateDeepLinkURL is not a valid URL: %@", urlString);
+        return;
+    }
+    NSLog(@"[TestHook] -testLateDeepLinkURL received: %@", url);
+
+    __block id observer = nil;
+    observer = [[NSNotificationCenter defaultCenter]
+        addObserverForName:BranchDidStartSessionNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+                    observer = nil;
+
+                    UIWindowScene *scene = nil;
+                    for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+                        if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                            scene = (UIWindowScene *)candidate;
+                            break;
+                        }
+                    }
+                    id<UISceneDelegate> sceneDelegate = scene.delegate;
+                    if (scene == nil || ![sceneDelegate respondsToSelector:@selector(scene:continueUserActivity:)]) {
+                        NSLog(@"[TestHook] No connected scene delegate implementing scene:continueUserActivity:");
+                        return;
+                    }
+
+                    NSUserActivity *activity =
+                        [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
+                    activity.webpageURL = url;
+                    NSLog(@"[TestHook] Delivering the late link through scene:continueUserActivity: %@", url);
+                    [sceneDelegate scene:scene continueUserActivity:activity];
+                }];
 #endif
 }
 

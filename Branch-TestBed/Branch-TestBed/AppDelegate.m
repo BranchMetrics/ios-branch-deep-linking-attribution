@@ -10,6 +10,7 @@
 #import "LogOutputViewController.h"
 #import "NavigationController.h"
 #import "ViewController.h"
+#import "TestBedDeepLinkTestHook.h"
 #import "TestBedSpotlightSceneTestHook.h"
 @import BranchSDK;
 #import <UserNotifications/UserNotifications.h>
@@ -164,6 +165,7 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
 
 #if DEBUG
     [self applyTestAttributionLevel];
+    [TestBedDeepLinkTestHook installLateDeliveryIfRequested];
     [TestBedSpotlightSceneTestHook installIfRequested:application];
 #endif
 

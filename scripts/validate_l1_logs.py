@@ -202,6 +202,9 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #           character: on 4.0 and 6.0 the install is a `/v3/events/open` like
 #           any other, and EMT-4027 shipped with nothing on the surface ever
 #           being an install. Counts were identical throughout.
+#           An endpoint key may end in a position, `/v3/events/open[0]` for the
+#           first such request or `[-1]` for the last, to hold one request to
+#           the rule, as the Android validator does. A missing position fails.
 #
 # Optional keys, for a scenario whose endpoint total is deliberately not exact:
 #
@@ -212,8 +215,8 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #                   from counts.
 #
 # `cold_https`, `cold_uriScheme`, `cold_firstInstall`, `warm_uriScheme`,
-# `hot_uriScheme`, `organic_open` and `attribution_none` are test-plan
-# scenarios. `install` and `deeplink` are not
+# `hot_uriScheme`, `organic_open`, `attribution_none` and `late_userActivity`
+# are test-plan scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
 # Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
 # -addOpenTokensToJSON:, -addTimestampsToJSON: and the device block in
@@ -280,6 +283,24 @@ SCENARIO_CONTRACTS = {
         "order": (),
         "fields": {
             "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1},
+        },
+    },
+    # late_userActivity: a launch with no link, then the link's activity
+    # delivered through the scene delegate's scene:continueUserActivity: once
+    # the launch's /v3/events/open has completed (-testLateDeepLinkURL; the SDK
+    # posts BranchDidStartSessionNotification when an open completes). The
+    # launch sends its /v3/deeplink with no URL and its open; the link then
+    # sends its own /v3/deeplink and open, after the launch's open. The link is
+    # credited once: only the last open carries `link_data`, and the launch's
+    # open, already reported, carries none.
+    "late_userActivity": {
+        "counts": {"/v3/deeplink": 2, "/v3/events/open": 2},
+        "order": (("/v3/events/open", "/v3/deeplink"),),
+        "fields": {
+            "/v3/deeplink[0]": {"universal_link_url": 0, "external_intent_uri": 0},
+            "/v3/deeplink[-1]": {"universal_link_url": 1},
+            "/v3/events/open[0]": {"link_data": 0},
+            "/v3/events/open[-1]": {"link_data": 1},
         },
     },
     # cold_https: a Universal Link delivered into a freshly launched
@@ -427,6 +448,23 @@ def occurs_after(uris, earlier, later):
     return False
 
 
+POSITIONED_ENDPOINT = re.compile(r"^(?P<path>/.+)\[(?P<index>-?\d+)\]$")
+
+
+def requests_for(entries, endpoint):
+    """The requests a `fields` key names: every request to the endpoint, or for a
+    positioned key such as `/v3/events/open[-1]` that one request. None when the
+    position is not in the capture."""
+    match = POSITIONED_ENDPOINT.match(endpoint)
+    if match is None:
+        return [e for e in entries if e["uri"] == endpoint]
+    requests = [e for e in entries if e["uri"] == match.group("path")]
+    index = int(match.group("index"))
+    if not -len(requests) <= index < len(requests):
+        return None
+    return [requests[index]]
+
+
 def assert_contract(entries, contract):
     """Check a normalized capture against a scenario contract.
 
@@ -462,7 +500,14 @@ def assert_contract(entries, contract):
             errors.append(f"Expected a '{later}' request after a '{earlier}' one.")
 
     for endpoint, fields in sorted(contract.get("fields", {}).items()):
-        matching = [e for e in entries if e["uri"] == endpoint]
+        matching = requests_for(entries, endpoint)
+        if matching is None:
+            path, index = POSITIONED_ENDPOINT.match(endpoint).groups()
+            errors.append(
+                f"Expected a '{endpoint}' request, but {uris.count(path)} '{path}' "
+                f"request(s) were captured."
+            )
+            continue
         for field, expected in sorted(fields.items()):
             actual = sum(
                 1 for e in matching if is_present(lookup_field(e["request"], field))

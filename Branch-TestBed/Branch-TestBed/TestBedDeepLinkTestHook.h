@@ -38,6 +38,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// be relaunched to receive a link.
 + (nullable UISceneConnectionOptions *)connectionOptionsByAddingTestLink:(nullable UISceneConnectionOptions *)connectionOptions;
 
+/// Delivers a synthetic Universal Link late if the app was launched with
+/// `-testLateDeepLinkURL <url>`, and does nothing otherwise. Once the first
+/// `BranchDidStartSessionNotification` fires, which the SDK posts when the launch's
+/// `/v3/events/open` completes, the URL is wrapped in a web-browsing `NSUserActivity` and passed to
+/// the connected scene delegate's `scene:continueUserActivity:`, the method UIKit calls for a
+/// Universal Link that reaches a running app. There is no timed fallback: if the notification
+/// never fires, nothing is delivered.
++ (void)installLateDeliveryIfRequested;
+
 @end
 
 NS_ASSUME_NONNULL_END
