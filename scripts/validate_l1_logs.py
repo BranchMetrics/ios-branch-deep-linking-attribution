@@ -215,6 +215,28 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 # `hot_uriScheme`, `organic_open` and `attribution_none` are test-plan
 # scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
+# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
+# -addOpenTokensToJSON:, -addTimestampsToJSON: and the device block in
+# -updateDeviceInfoToMutableDictionary:. Read from the iOS code, not copied from
+# the Android list: iOS does not gate `identity`, which Android does.
+NONE_DEEPLINK_ABSENT = (
+    "randomized_device_token",
+    "randomized_bundle_token",
+    "first_install_time",
+    "latest_install_time",
+    "lastest_update_time",
+    "previous_update_time",
+    "update",
+    "hardware_id",
+    "hardware_id_type",
+    "is_hardware_id_real",
+    "ios_vendor_id",
+    "anon_id",
+    "local_ip",
+    "opted_in_status",
+    "first_opt_in",
+)
+
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
     # `randomizedBundleToken` persists and `Branch.m:2226` decides install
@@ -250,12 +272,15 @@ SCENARIO_CONTRACTS = {
     # is NONE. Resolution is exempt from the NONE gate and the attributed open
     # is not, so the resolution goes out and the open does not. Only those two
     # endpoints are counted, so other traffic such as link creation is outside
-    # this contract. The test plan also asks that identifiers be cleared, which
-    # is a field-level assertion this layer does not make.
+    # this contract. The /v3/deeplink carries none of NONE_DEEPLINK_ABSENT and
+    # does carry tracking_disabled, which -addDefaultRequestDataToJSON: sets at
+    # NONE.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
-        "fields": {},
+        "fields": {
+            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1},
+        },
     },
     # cold_https: a Universal Link delivered into a freshly launched
     # process. One open, not two: iOS hands a cold Universal Link to a

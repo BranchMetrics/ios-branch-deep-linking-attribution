@@ -388,13 +388,44 @@ class AttributionNoneContractTests(unittest.TestCase):
             f"Expected the open requirement to fire: {errors}",
         )
 
-    def test_attribution_none_does_not_assert_that_identifiers_were_cleared(self):
-        # Recorded, not hidden: that is a field-level assertion, and this layer
-        # is bounded at counts and required-field presence.
-        self.assertEqual(
-            set(v.contract_for("attribution_none")["counts"]),
-            {"/v3/deeplink", "/v3/events/open"},
+    def test_a_deeplink_carrying_identifiers_fails(self):
+        # The other half of N3: the /v3/deeplink goes out at NONE without the
+        # identifiers the gate strips. Each one it carries is its own failure.
+        errors, _ = _run_validation(
+            "attribution_none_deeplink_carries_identifiers.txt", v.contract_for("attribution_none")
         )
+        for field in ("randomized_device_token", "randomized_bundle_token", "hardware_id", "anon_id"):
+            self.assertIn(
+                f"No '/v3/deeplink' request may carry '{field}', but 1 of 1 did.", errors
+            )
+        self.assertEqual(len(errors), 4, errors)
+
+    def test_every_field_the_gate_strips_can_fail(self):
+        # A rule only shown passing cannot be told from a rule that is not there.
+        for field in v.NONE_DEEPLINK_ABSENT:
+            entries = v.parse_branch_logs(_fixture("attribution_none.txt"))
+            entries[0]["request"][field] = "present"
+            with redirect_stdout(io.StringIO()):
+                errors = v.validate_entries(entries, v.contract_for("attribution_none"))
+            with self.subTest(field=field):
+                self.assertEqual(
+                    errors, [f"No '/v3/deeplink' request may carry '{field}', but 1 of 1 did."]
+                )
+
+    def test_a_deeplink_without_tracking_disabled_fails(self):
+        entries = v.parse_branch_logs(_fixture("attribution_none.txt"))
+        entries[0]["request"].pop("tracking_disabled")
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("attribution_none"))
+        self.assertIn(
+            "Expected 1 of the '/v3/deeplink' request(s) to carry 'tracking_disabled', but 0 of 1 did.",
+            errors,
+        )
+
+    def test_identity_is_not_asserted(self):
+        # A parity difference, recorded: iOS does not gate `identity` at NONE
+        # (-addDeveloperUserIDToJSON:), and Android does.
+        self.assertNotIn("identity", v.contract_for("attribution_none")["fields"]["/v3/deeplink"])
 
 
 class ColdHttpsContractTests(unittest.TestCase):
