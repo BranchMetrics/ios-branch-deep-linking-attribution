@@ -101,6 +101,15 @@ COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-late_userActivity OUTPUT_DIR=/tmp
 COLD_LAUNCH_ARGS='-testLateDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b' \
 COLD_EXPECT_MARKER=continueUserActivity ./scripts/run_cold_launch.sh
 python3 scripts/validate_l1_logs.py /tmp/n4/wire-late_userActivity.txt --scenario late_userActivity
+
+# warm_https_onNewIntent: a Universal Link opened into the backgrounded TestBed,
+# checked locally only: a GitHub runner sends the link to Safari (EMT-4446).
+# The driver keeps the install, so the associated domain stays fetched, and
+# exits with the lifecycle-marker check.
+WARM=1 HOT_SCENARIO=warm_https_onNewIntent H2_EXPECT_RUNTIME=iOS-18-5 \
+H2_URL=https://bnctestbed.app.link/7HTLJ2jXi3b OUTPUT_DIR=/tmp/w1 ./scripts/run_h2_hot.sh
+python3 scripts/validate_l1_logs.py /tmp/w1/wire-warm_https_onNewIntent.post.txt \
+  --scenario warm_https_onNewIntent --pre /tmp/w1/wire-warm_https_onNewIntent.pre.txt
 ```
 
 The TestBed makes one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`

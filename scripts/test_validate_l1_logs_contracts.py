@@ -529,6 +529,91 @@ class LateUserActivityWiringTests(unittest.TestCase):
         self.assertIn("[sceneDelegate scene:scene continueUserActivity:activity]", late)
 
 
+
+W1_URL = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+
+
+def _w1_entries():
+    return v.parse_branch_logs(os.path.join(FIXTURE_DIR, "warm_https_onNewIntent.txt"))
+
+
+def _validate_w1(entries):
+    with redirect_stdout(io.StringIO()):
+        return v.validate_entries(entries, v.contract_for("warm_https_onNewIntent"))
+
+
+class WarmHttpsOnNewIntentContractTests(unittest.TestCase):
+    """warm_https_onNewIntent: one /v3/deeplink with the link, one open carrying it, at most two opens."""
+
+    def test_the_warm_link_capture_passes(self):
+        # Delivery delta of a Universal Link opened into the backgrounded TestBed: the link's
+        # /v3/deeplink and open, then a plain open from the return to the foreground.
+        self.assertEqual(_validate_w1(_w1_entries()), [])
+
+    def test_one_open_also_passes(self):
+        entries = [e for e in _w1_entries() if not (e["uri"] == OPEN and "link_data" not in e["request"])]
+        self.assertEqual(len([e for e in entries if e["uri"] == OPEN]), 1)
+        self.assertEqual(_validate_w1(entries), [])
+
+    def test_a_second_link_carrying_open_fails(self):
+        entries = _w1_entries()
+        opens = [e for e in entries if e["uri"] == OPEN]
+        opens[-1]["request"]["link_data"] = opens[0]["request"]["link_data"]
+        errors = _validate_w1(entries)
+        self.assertEqual(
+            errors, ["Expected 1 of the '/v3/events/open' request(s) to carry 'link_data', but 2 of 2 did."]
+        )
+
+    def test_a_deeplink_without_the_link_fails(self):
+        entries = _w1_entries()
+        entries[0]["request"].pop("universal_link_url")
+        self.assertEqual(
+            _validate_w1(entries),
+            ["Expected 1 of the '/v3/deeplink' request(s) to carry 'universal_link_url', but 0 of 1 did."],
+        )
+
+    def test_a_scheme_deeplink_fails(self):
+        entries = _w1_entries()
+        entries[0]["request"]["external_intent_uri"] = "branchtest://open?scenario=W2"
+        self.assertEqual(
+            _validate_w1(entries), ["No '/v3/deeplink' request may carry 'external_intent_uri', but 1 of 1 did."]
+        )
+
+    def test_an_install_shaped_open_fails(self):
+        entries = _w1_entries()
+        [e for e in entries if e["uri"] == OPEN][-1]["request"].pop("randomized_bundle_token")
+        errors = _validate_w1(entries)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("must carry 'randomized_bundle_token'", errors[0])
+
+    def test_the_open_carries_the_delivered_link(self):
+        opens = [e for e in _w1_entries() if e["uri"] == OPEN and "link_data" in e["request"]]
+        self.assertEqual(opens[0]["request"]["link_data"]["~referring_link"], W1_URL)
+
+
+class WarmHttpsWiringTests(unittest.TestCase):
+    """W1 is checked locally; the workflow must say why it does not run it."""
+
+    def _read(self, *parts):
+        with open(os.path.join(REPO_ROOT, *parts)) as f:
+            return f.read()
+
+    def test_the_warm_row_names_w1_as_not_run_on_ci(self):
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        self.assertIn(
+            'warm_defer="warm_https_onNewIntent not run: a GitHub runner does not route Universal Links '
+            'to the simulator (EMT-4446)"',
+            workflow,
+        )
+        self.assertNotIn("warm_https_onNewIntent not implemented", workflow)
+
+    def test_the_driver_runs_w1_warm_and_gates_on_markers(self):
+        driver = self._read("scripts", "run_h2_hot.sh")
+        self.assertIn('warm_https_onNewIntent) [ "$WARM" = "1" ] || fail', driver)
+        self.assertIn('if [ "$HOT_SCENARIO" != "hot_uriScheme" ]; then', driver)
+        # Only hot_uriScheme reinstalls; W1 keeps the install, so the associated domain stays fetched.
+        self.assertIn('if [ "$HOT_SCENARIO" = "hot_uriScheme" ]; then\n    xcrun simctl uninstall', driver)
+
 def _fixture_bytes(name):
     with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
         return f.read()

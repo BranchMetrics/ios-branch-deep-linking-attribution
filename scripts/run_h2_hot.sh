@@ -20,7 +20,8 @@
 #   SETTLE_S           - seconds the log must stay unchanged (default 10)
 #   SETTLE_MAX_S       - give up settling after this many seconds (default 120)
 #   OPENURL_MAX_S      - retry budget for LaunchServices error 115 (default 120)
-#   HOT_SCENARIO       - hot_uriScheme or hot_https_foreground (default hot_uriScheme)
+#   HOT_SCENARIO       - hot_uriScheme, hot_https_foreground or warm_https_onNewIntent
+#                        (default hot_uriScheme); warm_https_onNewIntent needs WARM=1
 #   H2_URL             - URL to deliver (default branchtest://open?scenario=H2)
 #   WARM               - 1 backgrounds the app with Preferences before the pre
 #                        snapshot (warm_uriScheme)
@@ -50,7 +51,8 @@ fail() { echo "ERROR: $*"; exit 1; }
 
 case "$HOT_SCENARIO" in
     hot_uriScheme|hot_https_foreground) ;;
-    *) fail "unknown HOT_SCENARIO: $HOT_SCENARIO (expected hot_uriScheme or hot_https_foreground)" ;;
+    warm_https_onNewIntent) [ "$WARM" = "1" ] || fail "warm_https_onNewIntent needs WARM=1" ;;
+    *) fail "unknown HOT_SCENARIO: $HOT_SCENARIO (expected hot_uriScheme, hot_https_foreground or warm_https_onNewIntent)" ;;
 esac
 
 # 1. Device on exactly H2_EXPECT_RUNTIME. The same name can exist on several runtimes.
@@ -199,7 +201,7 @@ post_pid=$(app_pid)
 [ "$post_pid" = "$pid" ] || fail "relaunched"
 echo "pid unchanged"
 
-# 9. hot_https_foreground only: gate on the TestBed's lifecycle markers.
-if [ "$HOT_SCENARIO" = "hot_https_foreground" ]; then
+# 9. Universal Link scenarios only: gate on the TestBed's lifecycle markers.
+if [ "$HOT_SCENARIO" != "hot_uriScheme" ]; then
     python3 "$(dirname "$0")/check_foreground_markers.py" "$post" --pre "$pre" --scenario "$HOT_SCENARIO"
 fi

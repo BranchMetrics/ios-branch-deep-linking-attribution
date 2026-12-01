@@ -23,6 +23,9 @@ backgrounded app:
   applicationDidBecomeActive in that order, and no applicationWillResignActive
   or applicationDidEnterBackground.
 
+--scenario warm_https_onNewIntent asserts the same with continueUserActivity in
+place of openURL.
+
 Usage:
 
     check_foreground_markers.py wire-hot_uriScheme.post.txt \
@@ -31,6 +34,8 @@ Usage:
         --pre wire-hot_https_foreground.pre.txt --scenario hot_https_foreground
     check_foreground_markers.py wire-warm_uriScheme.post.txt \
         --pre wire-warm_uriScheme.pre.txt --scenario warm_uriScheme
+    check_foreground_markers.py wire-warm_https_onNewIntent.post.txt \
+        --pre wire-warm_https_onNewIntent.pre.txt --scenario warm_https_onNewIntent
 """
 
 import argparse
@@ -51,7 +56,9 @@ MARKER_FOR_SCENARIO = {
     "hot_uriScheme": DELIVERY,
     "hot_https_foreground": "continueUserActivity",
     "warm_uriScheme": DELIVERY,
+    "warm_https_onNewIntent": "continueUserActivity",
 }
+WARM_SCENARIOS = ("warm_uriScheme", "warm_https_onNewIntent")
 TRANSITIONS = (
     "applicationWillResignActive",
     "applicationDidEnterBackground",
@@ -100,15 +107,15 @@ def last_transition(data):
     return transitions[-1] if transitions else None
 
 
-def check_warm_markers(pre_counts, pre_last, delta_counts, delta):
-    """Return one error string per broken warm_uriScheme rule."""
+def check_warm_markers(pre_counts, pre_last, delta_counts, delta, delivery=DELIVERY):
+    """Return one error string per broken warm rule; `delivery` is the scenario's delivery marker."""
     errors = liveness_errors(pre_counts)
     if pre_last != BACKGROUND:
         errors.append(
             f"Expected the last transition marker before delivery to be '{BACKGROUND}', "
             f"found {pre_last or 'none'}; the app was not backgrounded."
         )
-    for name, expected in ((DELIVERY, 1), (LIVENESS, 1)):
+    for name, expected in ((delivery, 1), (LIVENESS, 1)):
         if delta_counts[name] != expected:
             errors.append(
                 f"Expected exactly {expected} '{name}' marker after delivery, found {delta_counts[name]}."
@@ -121,10 +128,10 @@ def check_warm_markers(pre_counts, pre_last, delta_counts, delta):
             )
     delta_names = [name.decode("ascii") for name in MARKER_RE.findall(delta)]
     # A count-only check passes a reordering; the wake sequence delivers the URL first.
-    if DELIVERY in delta_names and LIVENESS in delta_names:
-        if delta_names.index(LIVENESS) < delta_names.index(DELIVERY):
+    if delivery in delta_names and LIVENESS in delta_names:
+        if delta_names.index(LIVENESS) < delta_names.index(delivery):
             errors.append(
-                f"Expected '{DELIVERY}' before '{LIVENESS}' in the delta; "
+                f"Expected '{delivery}' before '{LIVENESS}' in the delta; "
                 "the app was already foreground when it arrived."
             )
     return errors
@@ -150,7 +157,7 @@ def main():
         default="hot_uriScheme",
         help=(
             "hot_uriScheme (default) and hot_https_foreground assert a foregrounded app, "
-            "warm_uriScheme a backgrounded one"
+            "warm_uriScheme and warm_https_onNewIntent a backgrounded one"
         ),
     )
     args = parser.parse_args()
@@ -172,10 +179,10 @@ def main():
 
     print(format_counts("pre", pre_counts, delivery))
     print(format_counts("delta", delta_counts, delivery))
-    if args.scenario == "warm_uriScheme":
+    if args.scenario in WARM_SCENARIOS:
         pre_last = last_transition(pre_bytes)
         print(f"pre last transition: {pre_last or 'none'}")
-        errors = check_warm_markers(pre_counts, pre_last, delta_counts, delta)
+        errors = check_warm_markers(pre_counts, pre_last, delta_counts, delta, delivery)
     else:
         errors = check_markers(pre_counts, delta_counts, delivery)
     for error in errors:
