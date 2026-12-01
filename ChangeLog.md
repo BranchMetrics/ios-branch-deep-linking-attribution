@@ -20,6 +20,7 @@ v.4.0.0-beta.4
 - Fixed bug - an App Clip's install open saved its App Clip data after the link had been cleared, so the full app received no link. The link is now saved before it is cleared.
 - A web redirect returned by the server is opened only when its URL is `http` or `https`. Any other scheme is ignored, and the deep link callback still fires.
 - `+[Branch initialize:]` now records the SDK version in Firebase Crashlytics under the key `io.branch.sdk.version` when Crashlytics is linked.
+- Branch-TestBed adopts the UIKit scene life cycle (`UIApplicationSceneManifest` + `SceneDelegate`), required for the app to launch under Xcode 27 / iOS 27 (`UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`).
 
 v.4.0.0-beta.3
 

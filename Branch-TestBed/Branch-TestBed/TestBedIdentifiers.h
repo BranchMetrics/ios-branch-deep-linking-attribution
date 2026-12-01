@@ -37,6 +37,7 @@ extern NSString * const kTestBedBtnGoToPasteControl;
 extern NSString * const kTestBedBtnConsumerProtectionLevel;
 extern NSString * const kTestBedBtnNotificationSend;
 extern NSString * const kTestBedBtnRequestDeepLink;
+extern NSString * const kTestBedBtnIndexOnSpotlight;
 
 #pragma mark - Buttons (Paste Control scene)
 

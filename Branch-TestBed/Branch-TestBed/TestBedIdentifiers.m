@@ -31,6 +31,7 @@ NSString * const kTestBedBtnGoToPasteControl          = @"btn_go_to_paste_contro
 NSString * const kTestBedBtnConsumerProtectionLevel   = @"btn_consumer_protection_level";
 NSString * const kTestBedBtnNotificationSend          = @"btn_notification_send";
 NSString * const kTestBedBtnRequestDeepLink           = @"btn_request_deeplink";
+NSString * const kTestBedBtnIndexOnSpotlight          = @"btn_index_on_spotlight";
 
 #pragma mark - Buttons (Paste Control scene)
 

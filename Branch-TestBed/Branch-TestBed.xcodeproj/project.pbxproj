@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		143A1100894AF12F8F5E4CFB /* TestBedIdentifiers.m in Sources */ = {isa = PBXBuildFile; fileRef = CC1798D4BBC4E0E40ADA9310 /* TestBedIdentifiers.m */; };
 		4683F0761B20A73F00A432E7 /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 670016731940F51400A9E103 /* AppDelegate.m */; };
+		A5462B864096CDAD1FBFF922 /* SceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 2EBF70D5AC6480CEC0BB3169 /* SceneDelegate.m */; };
 		46DC406E1B2A328900D2D203 /* AdSupport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67BBCF271A69E49A009C7DAE /* AdSupport.framework */; };
 		4AB16368239E3A2700D42931 /* DispatchToIsolationQueueTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 4AB16367239E3A2700D42931 /* DispatchToIsolationQueueTests.m */; };
 		4D1683AE2098C902008819E3 /* BNCLinkDataTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 4D1683842098C901008819E3 /* BNCLinkDataTests.m */; };
@@ -66,6 +67,7 @@
 		67F270891BA9FCFF002546A7 /* CoreSpotlight.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67F270881BA9FCFF002546A7 /* CoreSpotlight.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		B9F5DA27F77E0A392BD2E69A /* TestBedIdentifiers.m in Sources */ = {isa = PBXBuildFile; fileRef = CC1798D4BBC4E0E40ADA9310 /* TestBedIdentifiers.m */; };
 		A1B2C3D4000000000000A001 /* TestBedDeepLinkTestHook.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000000000000A002 /* TestBedDeepLinkTestHook.m */; };
+		A1B2C3D4000000000000A011 /* TestBedSpotlightSceneTestHook.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000000000000A012 /* TestBedSpotlightSceneTestHook.m */; };
 		C10A6DE629A995590061A851 /* StoreKitTestCertificate.cer in Resources */ = {isa = PBXBuildFile; fileRef = C10A6DE529A995590061A851 /* StoreKitTestCertificate.cer */; };
 		C10C61AA282481FB00761D7E /* BranchShareLinkTests.m in Sources */ = {isa = PBXBuildFile; fileRef = C10C61A9282481FB00761D7E /* BranchShareLinkTests.m */; };
 		C12320B52808DB90007771C0 /* BranchQRCodeTests.m in Sources */ = {isa = PBXBuildFile; fileRef = C12320B42808DB90007771C0 /* BranchQRCodeTests.m */; };
@@ -205,6 +207,8 @@
 		670016711940F51400A9E103 /* Branch-TestBed-Prefix.pch */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Branch-TestBed-Prefix.pch"; sourceTree = "<group>"; };
 		670016721940F51400A9E103 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		670016731940F51400A9E103 /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
+		37E40808613E20C43BAD1618 /* SceneDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneDelegate.h; sourceTree = "<group>"; };
+		2EBF70D5AC6480CEC0BB3169 /* SceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SceneDelegate.m; sourceTree = "<group>"; };
 		670016781940F51400A9E103 /* ViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ViewController.h; sourceTree = "<group>"; };
 		670016791940F51400A9E103 /* ViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ViewController.m; sourceTree = "<group>"; };
 		67163AAD1B9A036F007A8AB1 /* SafariServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SafariServices.framework; path = System/Library/Frameworks/SafariServices.framework; sourceTree = SDKROOT; };
@@ -227,6 +231,8 @@
 		CC1798D4BBC4E0E40ADA9310 /* TestBedIdentifiers.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = TestBedIdentifiers.m; sourceTree = "<group>"; };
 		A1B2C3D4000000000000A003 /* TestBedDeepLinkTestHook.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = TestBedDeepLinkTestHook.h; sourceTree = "<group>"; };
 		A1B2C3D4000000000000A002 /* TestBedDeepLinkTestHook.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = TestBedDeepLinkTestHook.m; sourceTree = "<group>"; };
+		A1B2C3D4000000000000A013 /* TestBedSpotlightSceneTestHook.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = TestBedSpotlightSceneTestHook.h; sourceTree = "<group>"; };
+		A1B2C3D4000000000000A012 /* TestBedSpotlightSceneTestHook.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = TestBedSpotlightSceneTestHook.m; sourceTree = "<group>"; };
 		E1A0002A0000000000000AA2 /* L1WireValidationTest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = L1WireValidationTest.swift; sourceTree = "<group>"; };
 		E1A0002B0000000000000AB2 /* EventAndLinkWireCaptureTest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EventAndLinkWireCaptureTest.swift; sourceTree = "<group>"; };
 		E1A0002C0000000000000AC2 /* DeepLinkWireValidationTest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeepLinkWireValidationTest.swift; sourceTree = "<group>"; };
@@ -445,6 +451,8 @@
 			children = (
 				670016721940F51400A9E103 /* AppDelegate.h */,
 				670016731940F51400A9E103 /* AppDelegate.m */,
+				37E40808613E20C43BAD1618 /* SceneDelegate.h */,
+				2EBF70D5AC6480CEC0BB3169 /* SceneDelegate.m */,
 				4DBEFFF41FB114F900F7C41B /* ArrayPickerView.h */,
 				4DBEFFF51FB114F900F7C41B /* ArrayPickerView.m */,
 				63E4C4911D25E1CA00A45FD8 /* Assets.xcassets */,
@@ -466,6 +474,8 @@
 				CC1798D4BBC4E0E40ADA9310 /* TestBedIdentifiers.m */,
 				A1B2C3D4000000000000A003 /* TestBedDeepLinkTestHook.h */,
 				A1B2C3D4000000000000A002 /* TestBedDeepLinkTestHook.m */,
+				A1B2C3D4000000000000A013 /* TestBedSpotlightSceneTestHook.h */,
+				A1B2C3D4000000000000A012 /* TestBedSpotlightSceneTestHook.m */,
 			);
 			path = "Branch-TestBed";
 			sourceTree = "<group>";
@@ -754,10 +764,12 @@
 				4DBEFFF61FB114F900F7C41B /* ArrayPickerView.m in Sources */,
 				E72489D228E40D0200DCD8FD /* PasteControlViewController.m in Sources */,
 				4683F0761B20A73F00A432E7 /* AppDelegate.m in Sources */,
+				A5462B864096CDAD1FBFF922 /* SceneDelegate.m in Sources */,
 				670016701940F51400A9E103 /* main.m in Sources */,
 				63E4C48B1D25E17B00A45FD8 /* NavigationController.m in Sources */,
 				B9F5DA27F77E0A392BD2E69A /* TestBedIdentifiers.m in Sources */,
 				A1B2C3D4000000000000A001 /* TestBedDeepLinkTestHook.m in Sources */,
+				A1B2C3D4000000000000A011 /* TestBedSpotlightSceneTestHook.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

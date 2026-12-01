@@ -5,16 +5,16 @@
 //  Drives a Universal Link into a freshly launched process so the capture
 //  holds the link-open sequence rather than an organic one.
 //
-//  The link is delivered by the AppDelegate's `-testDeepLinkURL` hook, which
-//  wraps it in an NSUserActivity and calls `application:continueUserActivity:`
-//  once BranchDidStartSessionNotification fires (a ten-second fallback if it
-//  never does). That is the same entry point Safari handoff uses and the SDK
-//  cannot distinguish the two.
+//  The link is delivered by the `-testDeepLinkURL` hook (TestBedDeepLinkTestHook),
+//  which wraps it in a web-browsing NSUserActivity and hands it to
+//  `requestDeepLinkDataWithSceneOptions:scene:callback:` in the scene's
+//  connection options, the way iOS delivers a cold Universal Link to a
+//  scene-based app.
 //
-//  WHAT THIS DOES NOT PROVE: that the OS delivers the link. Real Universal Link
-//  handoff needs a signed build carrying `com.apple.developer.associated-domains`,
-//  which CI cannot produce. The process is cold; the delivery is synthetic and
-//  arrives after launch.
+//  WHAT THIS DOES NOT PROVE: that the OS delivers the link. A GitHub runner
+//  sends a Universal Link to Safari instead of the entitled TestBed (EMT-4446).
+//  The process is cold; the delivery is synthetic and arrives in the connection
+//  options at launch.
 //
 //  Runs in its own class for its own capture: `-[AppDelegate setBranchLogFile]`
 //  deletes branchlogs.txt on every launch, so a second method relaunching the

@@ -296,8 +296,8 @@ class RetryCollapseTests(unittest.TestCase):
 
 
 class InstallContractTests(unittest.TestCase):
-    """install, the worked example: the nil-URL deferred lookup that
-    requestDeepLinkDataWithLaunchOptions: sends, then one open. Each test
+    """install, the worked example: the /v3/deeplink with no URL that the
+    launch call sends when the launch carries no link, then one open. Each test
     below proves an assertion type FAILS on a violating capture — a contract
     only demonstrated passing is a contract that cannot fail."""
 
@@ -400,7 +400,7 @@ class AttributionNoneContractTests(unittest.TestCase):
 class ColdHttpsContractTests(unittest.TestCase):
     """cold_https: a Universal Link into a freshly launched process on a
     device that already has the app. Fixture is derived from a real capture
-    measured on an iPhone 16 Pro simulator with the activity in launchOptions,
+    measured on an iPhone 16 Pro simulator with the link in the launch,
     identifiers replaced: deeplink(link), then the attributed open."""
 
     def test_the_cold_link_capture_passes(self):
@@ -419,9 +419,9 @@ class ColdHttpsContractTests(unittest.TestCase):
         self.assertTrue(any("after" in e for e in errors), errors)
 
     def test_one_open_is_the_contract_not_a_gap(self):
-        # A cold Universal Link launch carries the activity in launchOptions,
-        # so no nil-URL lookup and no launch open ahead of the link's. Two
-        # opens here would mean the lookup came back.
+        # A cold Universal Link launch carries the link in the scene's
+        # connection options, so no /v3/deeplink without a URL and no launch
+        # open ahead of the link's. Two opens here would mean those came back.
         self.assertEqual(v.contract_for("cold_https")["counts"]["/v3/events/open"], 1)
 
     def test_a_nil_lookup_ahead_of_the_link_fails(self):
@@ -482,8 +482,8 @@ class ColdFirstInstallContractTests(unittest.TestCase):
         self.assertEqual(errors, [], f"Unexpected errors: {errors}")
 
     def test_one_open_is_the_contract_not_a_gap(self):
-        # The second open the old contract expected came from the nil-URL
-        # lookup the launch options now suppress. Two here would mean it came back.
+        # The second open the old contract expected came from a /v3/deeplink
+        # with no URL ahead of the link's. Two here would mean it came back.
         self.assertEqual(
             v.contract_for("cold_firstInstall")["counts"]["/v3/events/open"], 1
         )

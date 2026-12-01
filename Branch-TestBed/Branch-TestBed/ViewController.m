@@ -137,7 +137,12 @@ bool hasSetPartnerParams = false;
         }
     }
 
-    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width, 64)];
+#if DEBUG
+    CGFloat footerHeight = 118;
+#else
+    CGFloat footerHeight = 64;
+#endif
+    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width, footerHeight)];
 
     UIButton *notificationButton = [UIButton buttonWithType:UIButtonTypeSystem];
     notificationButton.frame = CGRectMake(20, 10, footerView.frame.size.width - 40, 44);
@@ -145,6 +150,17 @@ bool hasSetPartnerParams = false;
     [notificationButton addTarget:self action:@selector(sendNotification:) forControlEvents:UIControlEventTouchUpInside];
     notificationButton.accessibilityIdentifier = kTestBedBtnNotificationSend;
     [footerView addSubview:notificationButton];
+
+#if DEBUG
+    // A debug-only control so a Spotlight cold-launch repro has something to index. Not part of
+    // the release UI; see -indexOnSpotlightButtonTouchUpInside: below.
+    UIButton *spotlightIndexButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    spotlightIndexButton.frame = CGRectMake(20, 64, footerView.frame.size.width - 40, 44);
+    [spotlightIndexButton setTitle:@"Index on Spotlight (Debug)" forState:UIControlStateNormal];
+    [spotlightIndexButton addTarget:self action:@selector(indexOnSpotlightButtonTouchUpInside:) forControlEvents:UIControlEventTouchUpInside];
+    spotlightIndexButton.accessibilityIdentifier = kTestBedBtnIndexOnSpotlight;
+    [footerView addSubview:spotlightIndexButton];
+#endif
 
     self.tableView.tableFooterView = footerView;
 }
@@ -792,6 +808,39 @@ bool hasSetPartnerParams = false;
     }];
 }
 
+#if DEBUG
+// Debug-only: indexes a Branch item in Spotlight via
+// `-[BranchUniversalObject listOnSpotlightWithCallback:]` (Public/BranchUniversalObject.h:205) so a
+// Spotlight search result exists for a cold-launch reproduction. Leaves `locallyIndex` at its
+// default (NO): `listOnSpotlight` then identifies the item with the short link
+// `getShortUrlWithLinkProperties:` creates (`BNCSpotlightService.m:127`), the same shape
+// production indexing uses and the one the server resolves. Logs the callback's URL/error the
+// same way the SDK's own logging callbacks do (`AppDelegate processLogMessage:`), so a run is
+// observable in branchlogs.txt as well as the console. No release-build behavior: the whole control
+// and this method are compiled only in DEBUG.
+- (IBAction)indexOnSpotlightButtonTouchUpInside:(id)sender {
+    BranchUniversalObject *spotlightBuo =
+        [[BranchUniversalObject alloc] initWithCanonicalIdentifier:@"item/emt-4475-spotlight-repro"];
+    spotlightBuo.title = @"Spotlight Deep Link Check";
+    spotlightBuo.contentDescription = @"Indexed by the TestBed to check Spotlight deep links.";
+    spotlightBuo.canonicalUrl = @"https://bnctestbed.app.link/emt4475spotlightrepro";
+
+    [spotlightBuo listOnSpotlightWithCallback:^(NSString * _Nullable url, NSError * _Nullable error) {
+        NSString *logLine = error
+            ? [NSString stringWithFormat:@"[TestBedSpotlightIndex] listOnSpotlightWithCallback error: %@", error]
+            : [NSString stringWithFormat:@"[TestBedSpotlightIndex] listOnSpotlightWithCallback url: %@", url];
+        NSLog(@"%@", logLine);
+        [appDelegate processLogMessage:[logLine stringByAppendingString:@"\n"]];
+
+        if (error) {
+            [self showAlert:@"Spotlight indexing failed" withDescription:error.localizedDescription];
+        } else {
+            [self showAlert:@"Indexed on Spotlight" withDescription:url ?: @""];
+        }
+    }];
+}
+#endif
+
 - (void)prepareForSegue:(UIStoryboardSegue *)segue sender:(id)sender {
     if ([segue.identifier isEqualToString:@"ShowLogOutput"]) {
         ((LogOutputViewController *)segue.destinationViewController).logOutput = sender;
@@ -888,24 +937,80 @@ static inline void BNCPerformBlockOnMainThread(void (^ block)(void)) {
     
     [qrCode getQRCodeAsImage:buo linkProperties:lp completion:^(UIImage * _Nonnull qrCode, NSError * _Nonnull error) {
         NSLog(@"Received QR Code Image: %@", qrCode);
-        
+
         dispatch_async(dispatch_get_main_queue(), ^{
-            
-            UIImageView *imageView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 200, 282)];
-            imageView.contentMode = UIViewContentModeScaleAspectFit;
-            [imageView setImage:qrCode];
-            UIAlertView *alertView = [[UIAlertView alloc]  initWithTitle:@"Your QR Code"
-                                                                 message:@""
-                                                                delegate:self
-                                                       cancelButtonTitle:@"Dismiss"
-                                                       otherButtonTitles:nil];
-            
-            [alertView setValue:imageView forKey:@"accessoryView"];
-            [alertView show];
-            
+            [self presentQRCodeSheetWithImage:qrCode];
             [activityIndicator stopAnimating];
         });
     }];
+}
+
+// Presents the QR code in a page sheet; a UIStackView lays out the title, image
+// and Dismiss button so the layout reflows under Dynamic Type.
+- (void)presentQRCodeSheetWithImage:(UIImage *)qrCodeImage {
+    UIViewController *sheet = [UIViewController new];
+    sheet.view.backgroundColor = [UIColor systemBackgroundColor];
+    sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+    sheet.sheetPresentationController.detents = @[
+        [UISheetPresentationControllerDetent mediumDetent],
+        [UISheetPresentationControllerDetent largeDetent]
+    ];
+    sheet.sheetPresentationController.prefersGrabberVisible = YES;
+
+    UILabel *titleLabel = [UILabel new];
+    titleLabel.text = @"Your QR Code";
+    titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.numberOfLines = 0;
+    titleLabel.textAlignment = NSTextAlignmentCenter;
+
+    UIImageView *imageView = [[UIImageView alloc] init];
+    imageView.contentMode = UIViewContentModeScaleAspectFit;
+    imageView.image = qrCodeImage;
+    [imageView.widthAnchor constraintEqualToConstant:200].active = YES;
+    [imageView.heightAnchor constraintEqualToConstant:200].active = YES;
+
+    UIButton *dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [dismissButton setTitle:@"Dismiss" forState:UIControlStateNormal];
+    dismissButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    dismissButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+    [dismissButton addTarget:self
+                       action:@selector(dismissQRCodeSheet)
+             forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *stackView = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, imageView, dismissButton]];
+    stackView.axis = UILayoutConstraintAxisVertical;
+    stackView.alignment = UIStackViewAlignmentCenter;
+    stackView.spacing = 20;
+    stackView.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // Scrolls when the stack outgrows the medium detent at large Dynamic Type sizes.
+    UIScrollView *scrollView = [UIScrollView new];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    [scrollView addSubview:stackView];
+    [sheet.view addSubview:scrollView];
+
+    UILayoutGuide *margins = sheet.view.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scrollView.topAnchor constraintEqualToAnchor:margins.topAnchor],
+        [scrollView.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:margins.bottomAnchor],
+
+        [stackView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
+        [stackView.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor],
+        [stackView.centerXAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.centerXAnchor],
+        [stackView.leadingAnchor constraintGreaterThanOrEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
+        [stackView.trailingAnchor constraintLessThanOrEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
+        [stackView.widthAnchor constraintLessThanOrEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor]
+    ]];
+
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+// Target for the QR sheet's Dismiss button.
+- (void)dismissQRCodeSheet {
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (IBAction)shareLinkWithMetadata:(id)sender {
