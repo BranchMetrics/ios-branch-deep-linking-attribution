@@ -207,6 +207,30 @@ longer possible because every field's value is visible in the CI log.
    absent — that test is what proves the gate, and it must fail before the
    tier is added.
 
+## Test results report
+
+`collect_results.py` reads the folder that a local run of the test automation
+leaves behind (BranchSDKTests, the validator's self-tests and the L1 wire
+gate's steps) and writes `results.json`, then a report as HTML and Markdown.
+The docstring at the top of the script lists the files it reads.
+
+```bash
+python3 scripts/collect_results.py path/to/run --validator-dir path/to/tested/tree/scripts
+```
+
+`--validator-dir` names the validator whose contracts the run was checked
+against, so the report states what each scenario asserted. The unit test
+counts come from the `.xcresult` bundle through `xcresulttool`, and the report
+links to the bundle, which opens in Xcode, instead of listing the tests.
+
+`results_report.py` renders one run's `results.json` as HTML and Markdown, and
+`collect_results.py` calls it. The Android repo keeps an identical copy of it;
+each repo's runs get their own report.
+
+```bash
+python3 scripts/results_report.py path/to/run/results.json --out path/to/report
+```
+
 ## Platform parity
 
 The Android sibling validator lives in

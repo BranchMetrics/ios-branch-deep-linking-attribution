@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Collects one local run of the iOS SDK's test automation into a results file and report pages.
+
+Reads a run folder, writes <run dir>/results.json in the format results_report.py describes, and
+renders it as <out>.html and <out>.md.
+
+The run folder holds:
+  SUMMARY.txt              a header (worktree, HEAD, tree under test, Xcode, simulators, started), then
+                           one line per step, "<name>  rc=<exit code>  <seconds>s  <output file>", then
+                           "finished: <time>". SUMMARY-*.txt files add steps run later on the same tree.
+  unit.xcresult            the BranchSDKTests result bundle, read with xcresulttool
+  unit-tests.txt           the xcodebuild output, read only when there is no result bundle
+  validator-tests.txt      the output of python3 -m unittest discover -s scripts -p "test_*.py"
+  validate-<scenario>.txt  the output of validate_l1_logs.py for that scenario
+  markers-<scenario>.txt   the output of check_foreground_markers.py for that scenario
+  <id>-driver.txt          the output of a scenario's capture step, such as ns-driver.txt
+  wire-*.txt, <id>/wire-*  the captures, named as .github/workflows/layer1-logger-tests.yml names them
+  about.json               optional: {"summary", "parts": [{"label", "ref", "state"}], "environment",
+                           "notes", "sources": {"<scenario ID>": "<where its change is>"}}
+
+Usage: python3 scripts/collect_results.py <run dir> [--about FILE] [--validator-dir DIR] [--out BASE]
+  --about          about.json to use instead of <run dir>/about.json
+  --validator-dir  scripts folder of the tested tree, whose validate_l1_logs.py holds the contracts the
+                   run was checked against (default: this folder)
+  --out            output base path (default: <run dir>/report)
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import results_report  # noqa: E402
+
+STEP = re.compile(r"^(?P<name>\S.*?)\s+rc=(?P<rc>\S+)\s+(?P<secs>\d+)s\s+(?P<log>\S+)\s*$")
+VERDICT = re.compile(r"^--- VALIDATION (PASSED|FAILED)(?: \((\d+)/(\d+) requests valid\))? ---", re.M)
+UL_NOT_ROUTED = ("W1 and H1 run locally only: a GitHub runner does not route Universal Links to the "
+                 "simulator (EMT-4446), so layer1-logger-tests.yml does not run them.")
+WARM = ["before the delivery, the TestBed's last lifecycle transition was applicationDidEnterBackground",
+        "after it, exactly one {marker}, then exactly one applicationDidBecomeActive, and no "
+        "applicationWillResignActive or applicationDidEnterBackground", "the TestBed's process ID did not change"]
+HOT = ["before the delivery, the TestBed had become active",
+       "after it, exactly one {marker} and no applicationWillResignActive, applicationDidEnterBackground "
+       "or applicationDidBecomeActive", "the TestBed's process ID did not change"]
+
+# ID, scenario, capture, snapshot taken before the delivery, validator output, other check's output,
+# capture step output, where it runs, what the other check asserts.
+SCENARIOS = [
+    ("C1", "cold_https", "wire-cold_https.txt", None, "validate-cold_https.txt", None,
+     "capture-cold_https.log", "CI gate", []),
+    ("C2", "cold_uriScheme", "c2/wire-cold_uriScheme.txt", None, "validate-cold_uriScheme.txt", None,
+     "c2-driver.txt", "CI gate", ["/v3/deeplink carries the URL the run delivered"]),
+    ("C3", "cold_firstInstall", "wire-cold_firstInstall.txt", None, "validate-cold_firstInstall.txt", None,
+     "capture-cold_firstInstall.log", "CI gate", []),
+    ("W1", "warm_https_onNewIntent", "w1/wire-warm_https_onNewIntent.post.txt",
+     "w1/wire-warm_https_onNewIntent.pre.txt", "validate-warm_https_onNewIntent.txt", "w1-driver.txt",
+     "w1-driver.txt", "local only", [w.format(marker="continueUserActivity") for w in WARM]),
+    ("W2", "warm_uriScheme", "w2/wire-warm_uriScheme.post.txt", "w2/wire-warm_uriScheme.pre.txt",
+     "validate-warm_uriScheme.txt", "markers-warm_uriScheme.txt", "w2-driver.txt", "CI gate",
+     [w.format(marker="openURL") for w in WARM]),
+    ("H1", "hot_https_foreground", "h1/wire-hot_https_foreground.post.txt",
+     "h1/wire-hot_https_foreground.pre.txt", "validate-hot_https_foreground.txt", "h1-driver.txt",
+     "h1-driver.txt", "local only", [h.format(marker="continueUserActivity") for h in HOT]),
+    ("H2", "hot_uriScheme", "h2/wire-hot_uriScheme.post.txt", "h2/wire-hot_uriScheme.pre.txt",
+     "validate-hot_uriScheme.txt", "markers-hot_uriScheme.txt", "h2-driver.txt", "CI gate",
+     [h.format(marker="openURL") for h in HOT]),
+    ("N1", "organic_open", "n1/wire-organic_open.txt", None, "validate-organic_open.txt", None,
+     "n1-driver.txt", "CI gate", []),
+    ("N2", "no_stickiness", "ns/wire-no_stickiness.post.txt", "ns/wire-no_stickiness.pre.txt", None,
+     "ns-driver.txt", "ns-driver.txt", "CI gate",
+     ["the link resolved: a latestReferringParams report before the return carries this run's "
+      "+clicked_branch_link", "after the return, no latestReferringParams report carries ~referring_link "
+      "or +clicked_branch_link", "no /v3/deeplink after the return"]),
+    ("N3", "attribution_none", "n3/wire-attribution_none.txt", None, "validate-attribution_none.txt", None,
+     "n3-driver.txt", "CI gate", []),
+    ("N4", "late_userActivity", "n4/wire-late_userActivity.txt", None, "validate-late_userActivity.txt", None,
+     "n4-driver.txt", "CI gate",
+     ["the link arrives through scene:continueUserActivity: after the launch's /v3/events/open completes",
+      "the capture holds exactly one continueUserActivity lifecycle marker"]),
+]
+# Steps of layer1-logger-tests.yml that set up the gate, by the name the run gave them.
+GATE_SETUP = ["L1: vendor guard (git grep)", "L1: build TestBed for testing", "L1: associated-domains entitlement",
+              "L1: [TestHook] literal in binary"]
+
+
+def read(path):
+    """The text of a file, or "" when it cannot be read."""
+    try:
+        with open(path, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def load_validator(scripts_dir):
+    """Imports validate_l1_logs.py from scripts_dir."""
+    spec = importlib.util.spec_from_file_location("validate_l1_logs", os.path.join(scripts_dir, "validate_l1_logs.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, scripts_dir)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_steps(run_dir):
+    """(steps, header): every step line of the run's SUMMARY files, and SUMMARY.txt's "key: value" header."""
+    steps, header = [], {}
+    names = sorted(n for n in os.listdir(run_dir) if n.startswith("SUMMARY") and n.endswith(".txt"))
+    names.sort(key=lambda n: n != "SUMMARY.txt")
+    for name in names:
+        for line in read(os.path.join(run_dir, name)).splitlines():
+            m = STEP.match(line)
+            if m:
+                steps.append({"name": m["name"], "rc": m["rc"], "seconds": int(m["secs"]), "log": m["log"]})
+            elif name == "SUMMARY.txt" and ":" in line and not line.startswith(" "):
+                key, _, value = line.partition(":")
+                header.setdefault(key.strip(), value.strip())
+    return steps, header
+
+
+def request_counts(validator, run_dir, capture, pre):
+    """Requests per endpoint in a capture, or in what it gained after the snapshot when there is one."""
+    path = os.path.join(run_dir, capture)
+    if not os.path.exists(path):
+        return None
+    if pre:
+        try:
+            delta = validator.capture_delta(os.path.join(run_dir, pre), path)
+        except (OSError, ValueError):
+            return None
+        with tempfile.NamedTemporaryFile("wb", suffix=".txt", delete=False) as f:
+            f.write(delta if isinstance(delta, bytes) else delta.encode())
+        try:
+            entries = validator.parse_branch_logs(f.name)
+        finally:
+            os.unlink(f.name)
+    else:
+        entries = validator.parse_branch_logs(path)
+    counts = {}
+    for entry in entries or []:
+        counts[entry["uri"]] = counts.get(entry["uri"], 0) + 1
+    return counts
+
+
+def judge(run_dir, steps_by_log, validate, other, capture_step):
+    """(result, checks, failures) for one scenario, from its steps' exit codes and its outputs."""
+    checks, failures, ran = [], [], False
+    for log in dict.fromkeys(x for x in (capture_step, validate, other) if x):
+        step = steps_by_log.get(log)
+        if step:
+            ran = True
+            if step["rc"] != "0":
+                failures.append(f"step \"{step['name']}\" exited {step['rc']}")
+    if validate:
+        text = read(os.path.join(run_dir, validate))
+        verdict = VERDICT.search(text)
+        if text:
+            ran = True
+        if verdict and verdict.group(1) == "PASSED":
+            checks.append(f"validate_l1_logs.py: {verdict.group(2)} of {verdict.group(3)} requests valid"
+                          if verdict.group(2) else "validate_l1_logs.py passed")
+        elif text or ran:
+            failures += [line for line in text.splitlines() if line.startswith("FAILED")][:4] or \
+                ["validate_l1_logs.py gave no verdict"]
+    if other:
+        text = read(os.path.join(run_dir, other))
+        if text:
+            ran = True
+        if "FAILED" in text:
+            failures += [line for line in text.splitlines() if "FAILED" in line][:3]
+        passed_line = re.search(r"^PASSED: .*$", text, re.M)
+        if passed_line:
+            checks.append(passed_line.group(0)[len("PASSED: "):])
+        elif other.startswith("markers-") and text and "FAILED" not in text:
+            checks.append("check_foreground_markers.py passed")
+        elif other == capture_step and text and "FAILED" not in text and "delta:" in text:
+            checks.append("check_foreground_markers.py passed, in the capture step")
+    if not ran:
+        return "not run", checks, failures
+    return ("fail" if failures else "pass"), checks, failures
+
+
+def unit_suite(run_dir, steps_by_log):
+    """BranchSDKTests' counts, from the result bundle or else from the xcodebuild output."""
+    step = steps_by_log.get("unit-tests.txt")
+    suite = {"name": "BranchSDKTests", "kind": "Unit tests", "seconds": step["seconds"] if step else None}
+    bundle = os.path.join(run_dir, "unit.xcresult")
+    summary = None
+    if os.path.isdir(bundle):
+        out = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle],
+                             capture_output=True, text=True)
+        try:
+            summary = json.loads(out.stdout) if out.returncode == 0 else None
+        except ValueError:
+            summary = None
+    if summary:
+        device = (summary.get("devicesAndConfigurations") or [{}])[0].get("device", {})
+        suite.update(passed=summary["passedTests"], failed=summary["failedTests"], skipped=summary["skippedTests"],
+                     result="pass" if summary.get("result") == "Passed" else "fail",
+                     detail=f"verify.yml · {device.get('modelName', '?')} simulator, iOS {device.get('osVersion', '?')}",
+                     report={"label": "unit.xcresult, for Xcode", "href": "unit.xcresult"},
+                     failures=[f"{t.get('testIdentifierString') or t.get('testName')}: {t.get('failureText', '')}"
+                               for t in summary.get("testFailures", [])][:10])
+        return suite
+    executed = re.findall(r"Executed (\d+) tests?, with (\d+) failures", read(os.path.join(run_dir, "unit-tests.txt")))
+    if not executed:
+        suite.update(result="not run", passed=None)
+        return suite
+    total, failed = int(executed[-1][0]), int(executed[-1][1])
+    suite.update(passed=total - failed, failed=failed, skipped=0, result="fail" if failed else "pass",
+                 detail="verify.yml · from the xcodebuild output", report={"label": "xcodebuild output", "href": "unit-tests.txt"})
+    return suite
+
+
+def unittest_suite(run_dir, log, name, kind):
+    """Counts from the output of python3 -m unittest in the file named log."""
+    text = read(os.path.join(run_dir, log))
+    ran = re.search(r"^Ran (\d+) tests?", text, re.M)
+    if not ran:
+        return {"name": name, "kind": kind, "result": "not run", "passed": None}
+    total = int(ran.group(1))
+    bad = re.search(r"^FAILED \((.*)\)", text, re.M)
+    failed = sum(int(n) for n in re.findall(r"(?:failures|errors)=(\d+)", bad.group(1))) if bad else 0
+    skipped = sum(int(n) for n in re.findall(r"skipped=(\d+)", text))
+    return {"name": name, "kind": kind, "result": "fail" if bad or failed else "pass", "passed": total - failed - skipped,
+            "failed": failed, "skipped": skipped, "detail": "layer1-logger-tests.yml · python3 -m unittest discover -s scripts",
+            "report": {"label": "unittest output", "href": log}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Collect a local run of the iOS SDK's test automation.")
+    parser.add_argument("run_dir")
+    parser.add_argument("--about")
+    parser.add_argument("--validator-dir", default=HERE)
+    parser.add_argument("--out")
+    args = parser.parse_args()
+    run_dir = os.path.abspath(args.run_dir)
+    validator = load_validator(os.path.abspath(args.validator_dir))
+    contracts = getattr(validator, "SCENARIO_CONTRACTS", {})
+    about_path = args.about or os.path.join(run_dir, "about.json")
+    about = json.load(open(about_path)) if os.path.exists(about_path) else {}
+    steps, header = load_steps(run_dir)
+    steps_by_log = {s["log"]: s for s in steps}
+    sources = about.get("sources", {})
+
+    scenarios = []
+    for sid, name, capture, pre, validate, other, capture_step, where, extra in SCENARIOS:
+        result, checks, failures = judge(run_dir, steps_by_log, validate, other, capture_step)
+        evidence = [{"label": label, "href": path} for label, path in
+                    (("capture", capture), ("snapshot before the delivery", pre), ("validator output", validate),
+                     ("check output", other if other != capture_step else None), ("capture step output", capture_step))
+                    if path and os.path.exists(os.path.join(run_dir, path))]
+        scenarios.append({
+            "id": sid, "names": [name], "result": result, "where": where, "source": sources.get(sid),
+            "requests": [{"label": (("after the return" if name == "no_stickiness" else "after the delivery") if pre else ""),
+                          "counts": request_counts(validator, run_dir, capture, pre)}],
+            "asserts": (results_report.describe_contract(contracts[name]) if name in contracts else []) + extra,
+            "checks": checks, "failures": failures, "evidence": evidence})
+
+    gate_rows = []
+    for step_name in GATE_SETUP:
+        step = next((s for s in steps if s["name"] == step_name), None)
+        gate_rows.append({"name": step_name[len("L1: "):], "result": "not run" if not step else
+                          ("pass" if step["rc"] == "0" else "fail"), "requests": []})
+    install_result, _, install_failures = judge(run_dir, steps_by_log, "validate-install.txt", None,
+                                                "capture-install.log")
+    gate_rows.append({"name": "install: a launch with no link on a fresh install", "result": install_result,
+                      "failures": install_failures,
+                      "requests": [{"label": "", "counts": request_counts(validator, run_dir, "wire-install.txt", None)}]})
+    in_workflow = [s for s in scenarios if s["where"] == "CI gate"]
+    gate_items = in_workflow + gate_rows + [{"result": "pass" if s["rc"] == "0" else "fail"} for s in steps
+                                            if s["name"].startswith("L1: validator self-tests")]
+    _, gate_failed, gate_not_run = results_report.tally(gate_items)
+    suites = [
+        unit_suite(run_dir, steps_by_log),
+        {"name": "L1 wire gate", "kind": "CI gate", "passed": None,
+         "result": "fail" if gate_failed else ("not run" if gate_not_run == len(gate_items) else "pass"),
+         "detail": "layer1-logger-tests.yml, its steps run locally"},
+        unittest_suite(run_dir, "validator-tests.txt", "L1 validator self-tests", "Self-tests"),
+    ]
+
+    environment = [f"Xcode {header['xcode'].replace('Xcode ', '').strip()}"] if header.get("xcode") else []
+    for key, label in (("unit sim", "BranchSDKTests"), ("L1 sim", "The L1 steps")):
+        sim = re.match(r"^(?P<name>.+?) [0-9A-F-]{36} iOS-(?P<os>[0-9-]+)$", header.get(key, ""))
+        if sim:
+            environment.append(f"{label} ran on the simulator named \"{sim['name']}\", iOS {sim['os'].replace('-', '.')}")
+    environment += about.get("environment", [])
+    head = header.get("HEAD", "")
+    parts = about.get("parts") or ([{"label": "HEAD", "ref": head.split(" ")[0][:8], "state": head.partition(" ")[2]}]
+                                   if head else [])
+    tree = re.search(r"[0-9a-f]{40}", header.get("tree under test (git write-tree of the index)", "") or "")
+    notes = list(about.get("notes", []))
+    if any(s["where"] == "local only" for s in scenarios):
+        notes.append(UL_NOT_ROUTED)
+    finished = re.search(r"^finished:\s*(\S+)", read(os.path.join(run_dir, "SUMMARY.txt")), re.M)
+
+    results = {
+        "schema": results_report.SCHEMA, "platform": "iOS", "title": about.get("title", "iOS SDK test automation: local run"),
+        "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "base_dir": run_dir,
+        "summary": about.get("summary", "A local run of the iOS SDK's test automation."),
+        "code": {"tree": tree.group(0) if tree else "", "parts": parts}, "environment": environment,
+        "run": {"started": header.get("started", ""), "finished": finished.group(1) if finished else ""},
+        "suites": suites, "scenarios": scenarios,
+        "tables": [{"title": "Also in the L1 wire gate", "rows": gate_rows,
+                    "note": "Setup steps and the harness's own run, which the workflow runs before the scenarios."}],
+        "notes": notes, "steps": steps, "attachments": [],
+    }
+    with open(os.path.join(run_dir, "results.json"), "w") as f:
+        json.dump(results, f, indent=2)
+    out = args.out or os.path.join(run_dir, "report")
+    sys.argv = ["results_report.py", os.path.join(run_dir, "results.json"), "--out", out]
+    results_report.main()
+
+
+if __name__ == "__main__":
+    main()
