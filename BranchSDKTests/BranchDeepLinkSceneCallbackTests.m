@@ -21,6 +21,7 @@
 @interface Branch (SceneCallbackTest)
 + (void)resetInitializationGuardForTesting;
 - (void)setSceneDeepLinkHandler:(callbackWithParamsAndScene)handler forSceneIdentifier:(NSString *)sceneIdentifier;
+- (callbackWithParamsAndScene)fallbackDeepLinkHandler;
 @end
 
 @interface BNCServerRequestQueue (SceneCallbackTest)
@@ -35,6 +36,7 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
 @property (nonatomic, strong) BNCServerRequestQueue *fakeQueue;
 @property (nonatomic, copy) id savedDeepLinkHandler;
 @property (nonatomic, copy) NSDictionary *savedSceneDeepLinkHandlers;
+@property (nonatomic, copy) NSArray *savedSceneDeepLinkHandlerOrder;
 @property (nonatomic, copy) NSString *savedSessionParams;
 @property (nonatomic, copy) NSString *savedAttributionLevel;
 @property (nonatomic, copy) NSString *savedBundleToken;
@@ -50,7 +52,10 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     self.branch = [Branch initialize:config];
     self.savedDeepLinkHandler = [self.branch valueForKey:@"deepLinkHandler"];
     self.savedSceneDeepLinkHandlers = [[self.branch valueForKey:@"sceneDeepLinkHandlers"] copy];
+    self.savedSceneDeepLinkHandlerOrder = [[self.branch valueForKey:@"sceneDeepLinkHandlerOrder"] copy];
+    [self.branch setValue:nil forKey:@"deepLinkHandler"];
     [self.branch setValue:[NSMutableDictionary dictionary] forKey:@"sceneDeepLinkHandlers"];
+    [self.branch setValue:[NSMutableArray array] forKey:@"sceneDeepLinkHandlerOrder"];
 
     BNCPreferenceHelper *preferenceHelper = [BNCPreferenceHelper sharedInstance];
     self.savedSessionParams = preferenceHelper.sessionParams;
@@ -70,6 +75,7 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     [self.branch setValue:[BNCServerRequestQueue getInstance] forKey:@"requestQueue"];
     [self.branch setValue:self.savedDeepLinkHandler forKey:@"deepLinkHandler"];
     [self.branch setValue:[self.savedSceneDeepLinkHandlers mutableCopy] ?: [NSMutableDictionary dictionary] forKey:@"sceneDeepLinkHandlers"];
+    [self.branch setValue:[self.savedSceneDeepLinkHandlerOrder mutableCopy] ?: [NSMutableArray array] forKey:@"sceneDeepLinkHandlerOrder"];
     self.fakeQueue = nil;
 
     BNCPreferenceHelper *preferenceHelper = [BNCPreferenceHelper sharedInstance];
@@ -364,12 +370,96 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
 
     NSDictionary *handlers = [self.branch valueForKey:@"sceneDeepLinkHandlers"];
     XCTAssertEqualObjects(handlers.allKeys, @[ @"scene-first" ]);
-    XCTAssertNotNil([self.branch valueForKey:@"deepLinkHandler"]);
+    XCTAssertEqual((id)[self.branch fallbackDeepLinkHandler], (id)handlers[@"scene-first"]);
 
     [self.branch setSceneDeepLinkHandler:nil forSceneIdentifier:@"scene-first"];
 
     XCTAssertEqual([[self.branch valueForKey:@"sceneDeepLinkHandlers"] count], (NSUInteger)0);
-    XCTAssertNil([self.branch valueForKey:@"deepLinkHandler"]);
+    XCTAssertNil([self.branch fallbackDeepLinkHandler]);
+}
+
+- (void)testNilRemovedSceneHandlerDoesNotReceiveResultsWithoutScene {
+    __block NSUInteger firstCalls = 0;
+    __block NSUInteger removedCalls = 0;
+    XCTestExpectation *delivered = [self expectationWithDescription:@"a scene handler called"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        firstCalls++;
+        [delivered fulfill];
+    } forSceneIdentifier:@"scene-first"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        removedCalls++;
+        [delivered fulfill];
+    } forSceneIdentifier:@"scene-second"];
+    [self.branch setSceneDeepLinkHandler:nil forSceneIdentifier:@"scene-second"];
+
+    [self.branch requestDeepLinkDataWithUserActivity:[self universalLinkActivity]];
+    [self completeRequest:[self onlyEnqueuedDeepLinkRequest] error:nil expectation:delivered];
+
+    XCTAssertEqual(removedCalls, (NSUInteger)0);
+    XCTAssertEqual(firstCalls, (NSUInteger)1);
+}
+
+- (void)testDisconnectedSceneHandlerDoesNotReceiveResultsWithoutScene {
+    UIScene *scene = [self waitForConnectedScene];
+    __block NSUInteger otherCalls = 0;
+    __block NSUInteger disconnectedCalls = 0;
+    XCTestExpectation *delivered = [self expectationWithDescription:@"a scene handler called"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        otherCalls++;
+        [delivered fulfill];
+    } forSceneIdentifier:@"scene-still-connected"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        disconnectedCalls++;
+        [delivered fulfill];
+    } forSceneIdentifier:scene.session.persistentIdentifier];
+
+    [[NSNotificationCenter defaultCenter] postNotificationName:UISceneDidDisconnectNotification object:scene];
+
+    [self.branch requestDeepLinkDataWithUserActivity:[self universalLinkActivity]];
+    [self completeRequest:[self onlyEnqueuedDeepLinkRequest] error:nil expectation:delivered];
+
+    XCTAssertEqual(disconnectedCalls, (NSUInteger)0);
+    XCTAssertEqual(otherCalls, (NSUInteger)1);
+}
+
+- (void)testReRegisteredSceneHandlerReceivesResultsWithoutScene {
+    __block NSUInteger firstCalls = 0;
+    __block NSUInteger secondCalls = 0;
+    XCTestExpectation *delivered = [self expectationWithDescription:@"a scene handler called"];
+    callbackWithParamsAndScene firstHandler = ^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        firstCalls++;
+        [delivered fulfill];
+    };
+    [self.branch setSceneDeepLinkHandler:firstHandler forSceneIdentifier:@"scene-first"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        secondCalls++;
+        [delivered fulfill];
+    } forSceneIdentifier:@"scene-second"];
+    [self.branch setSceneDeepLinkHandler:firstHandler forSceneIdentifier:@"scene-first"];
+
+    [self.branch requestDeepLinkDataWithUserActivity:[self universalLinkActivity]];
+    [self completeRequest:[self onlyEnqueuedDeepLinkRequest] error:nil expectation:delivered];
+
+    XCTAssertEqual(firstCalls, (NSUInteger)1);
+    XCTAssertEqual(secondCalls, (NSUInteger)0);
+}
+
+- (void)testNilSceneCallbackKeepsLaunchOptionsCallback {
+    UIScene *scene = [self waitForConnectedScene];
+    __block BOOL warmLinkEnqueued = NO;
+    XCTestExpectation *called = [self expectationWithDescription:@"launch options handler called"];
+    [self.branch requestDeepLinkDataWithLaunchOptions:@{} callback:^(NSDictionary *params, NSError *error) {
+        if (!warmLinkEnqueued) return;
+        [called fulfill];
+    }];
+
+    [self replaceQueue];
+    [self.branch requestDeepLinkDataWithSceneOptions:nil scene:scene callback:nil];
+
+    [self replaceQueue];
+    warmLinkEnqueued = YES;
+    [self.branch requestDeepLinkDataWithUserActivity:[self universalLinkActivity]];
+    [self completeRequest:[self onlyEnqueuedDeepLinkRequest] error:nil expectation:called];
 }
 
 - (void)testSceneDisconnectRemovesItsHandler {

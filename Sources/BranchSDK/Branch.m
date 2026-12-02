@@ -190,6 +190,8 @@ void ForceCategoriesToLoad(void) {
 
 @property (nonatomic, copy, nullable) callbackWithParamsAndScene deepLinkHandler;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, callbackWithParamsAndScene> *sceneDeepLinkHandlers;
+// Keys of sceneDeepLinkHandlers, oldest registration first.
+@property (nonatomic, strong) NSMutableArray<NSString *> *sceneDeepLinkHandlerOrder;
 
 // Private method used internally
 - (void)clearLinkIdentifiers;
@@ -530,6 +532,7 @@ static NSString *bnc_branchKey = nil;
     _automaticOpenEvents = YES;
     _deepLinkControllers = [[NSMutableDictionary alloc] init];
     _sceneDeepLinkHandlers = [[NSMutableDictionary alloc] init];
+    _sceneDeepLinkHandlerOrder = [[NSMutableArray alloc] init];
     _allowedSchemeList = [[NSMutableArray alloc] init];
     _serverAPI = [BNCServerAPI sharedInstance];
 
@@ -2109,36 +2112,54 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 
 #pragma mark - Branch Core Deep Linking Method
 
-// Registers the handler invoked for deep link results that carry no callback of their own.
+// Registers the launch options handler, which receives deep link results that have no callback of
+// their own while no scene handler is registered.
 - (void)setStoredDeepLinkHandler:(callbackWithParamsAndScene)handler {
     @synchronized (self) {
         self.deepLinkHandler = handler;
     }
 }
 
-// Returns the handler registered for sceneIdentifier, or the stored deep link handler when the scene
-// has none.
-- (callbackWithParamsAndScene)storedDeepLinkHandlerForSceneIdentifier:(NSString *)sceneIdentifier {
+// Returns the handler for deep link results that have no scene handler: the handler of the most
+// recently registered scene that is still registered, or the launch options handler when no scene
+// handler is registered.
+- (callbackWithParamsAndScene)fallbackDeepLinkHandler {
     @synchronized (self) {
-        callbackWithParamsAndScene handler = sceneIdentifier.length ? self.sceneDeepLinkHandlers[sceneIdentifier] : nil;
-        return handler ?: self.deepLinkHandler;
+        for (NSString *sceneIdentifier in self.sceneDeepLinkHandlerOrder.reverseObjectEnumerator) {
+            callbackWithParamsAndScene handler = self.sceneDeepLinkHandlers[sceneIdentifier];
+            if (handler) {
+                return handler;
+            }
+        }
+        return self.deepLinkHandler;
     }
 }
 
-// Registers handler for the scene with persistent identifier sceneIdentifier and makes it the stored
-// deep link handler. A nil handler removes the scene's registration, and clears the stored deep link
-// handler when no scene registration remains.
+// Returns the handler registered for sceneIdentifier, or the fallback deep link handler when the
+// scene has none.
+- (callbackWithParamsAndScene)storedDeepLinkHandlerForSceneIdentifier:(NSString *)sceneIdentifier {
+    @synchronized (self) {
+        callbackWithParamsAndScene handler = sceneIdentifier.length ? self.sceneDeepLinkHandlers[sceneIdentifier] : nil;
+        return handler ?: [self fallbackDeepLinkHandler];
+    }
+}
+
+// Registers handler for the scene with persistent identifier sceneIdentifier as the most recently
+// registered scene handler. A nil handler removes the scene's registration. When sceneIdentifier is
+// empty, handler replaces the launch options handler.
 - (void)setSceneDeepLinkHandler:(callbackWithParamsAndScene)handler forSceneIdentifier:(NSString *)sceneIdentifier {
     @synchronized (self) {
-        if (sceneIdentifier.length) {
-            if (handler) {
-                self.sceneDeepLinkHandlers[sceneIdentifier] = [handler copy];
-            } else {
-                [self.sceneDeepLinkHandlers removeObjectForKey:sceneIdentifier];
-            }
-        }
-        if (handler || self.sceneDeepLinkHandlers.count == 0) {
+        if (!sceneIdentifier.length) {
             self.deepLinkHandler = handler;
+            return;
+        }
+
+        [self.sceneDeepLinkHandlerOrder removeObject:sceneIdentifier];
+        if (handler) {
+            self.sceneDeepLinkHandlers[sceneIdentifier] = [handler copy];
+            [self.sceneDeepLinkHandlerOrder addObject:sceneIdentifier];
+        } else {
+            [self.sceneDeepLinkHandlers removeObjectForKey:sceneIdentifier];
         }
     }
 }
@@ -2150,9 +2171,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     NSString *sceneIdentifier = ((UIScene *)notification.object).session.persistentIdentifier;
     if (!sceneIdentifier.length) return;
 
-    @synchronized (self) {
-        [self.sceneDeepLinkHandlers removeObjectForKey:sceneIdentifier];
-    }
+    [self setSceneDeepLinkHandler:nil forSceneIdentifier:sceneIdentifier];
 }
 #endif
 
@@ -2180,7 +2199,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 }
 
 // Delivers a deep link result to callback. When callback is nil, delivers it to the handler registered
-// for sceneIdentifier, or to the stored deep link handler when that scene has none. The handler also
+// for sceneIdentifier, or to the fallback deep link handler when that scene has none. The handler also
 // receives the connected scene identified by sceneIdentifier. Call on the main thread.
 - (void)deliverDeepLinkParams:(NSDictionary *)params
                         error:(NSError *)error

@@ -533,10 +533,12 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  `requestDeepLinkDataWithScene:continueUserActivity:` called with the same scene. Each scene keeps its
  own callback, so calling this from several windows does not replace the callback of another window.
  A scene's callback is removed when the scene disconnects; passing nil removes it immediately.
- The most recent non-nil callback also receives deep link results that have no scene callback, such
- as a link from an AppDelegate entry point or from a scene that is no longer connected. Its `scene`
- argument is the connected scene whose link produced the result, or nil for those results. Opens,
- including the open sent on foreground, do not invoke any callback.
+ The callback of the most recently registered scene that still has one also receives deep link
+ results that have no scene callback, such as a link from an AppDelegate entry point or from a scene
+ that is no longer connected. When no scene has a callback, those results go to the callback
+ registered with `requestDeepLinkDataWithLaunchOptions:callback:`. The callback's `scene` argument
+ is the connected scene whose link produced the result, or nil for those results. Opens, including
+ the open sent on foreground, do not invoke any callback.
  
  Note: Call either this method or `requestDeepLinkDataWithLaunchOptions:callback:`, not both. Use this one
  in an app with a `UIWindowSceneDelegate`.
