@@ -537,8 +537,9 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  results that have no scene callback, such as a link from an AppDelegate entry point or from a scene
  that is no longer connected. When no scene has a callback, those results go to the callback
  registered with `requestDeepLinkDataWithLaunchOptions:callback:`. The callback's `scene` argument
- is the connected scene whose link produced the result, or nil for those results. Opens, including
- the open sent on foreground, do not invoke any callback.
+ is the connected scene whose link produced the result when the callback belongs to that scene, and
+ nil for results that have no scene callback. Opens, including the open sent on foreground, do not
+ invoke any callback.
  
  Note: Call either this method or `requestDeepLinkDataWithLaunchOptions:callback:`, not both. Use this one
  in an app with a `UIWindowSceneDelegate`.

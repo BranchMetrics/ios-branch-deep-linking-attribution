@@ -39,8 +39,9 @@ Read this before porting anything across the two lines.
    scene is carried on the request or through the queue. The callback is stored per scene, keyed by
    the same persistent identifier, so several windows each keep their own; `master` held one
    handler. Results with no scene callback go to the callback of the most recently registered
-   scene that still has one, or to the launch-options callback when no scene has one. Removing a
-   scene's callback, by passing nil or by the scene disconnecting, takes it out of that choice.
+   scene that still has one, or to the launch-options callback when no scene has one, with a nil
+   scene. Removing a scene's callback, by passing nil or by the scene disconnecting, takes it out of
+   that choice.
 9. **`BranchScene` is removed.** `master` routes `scene:continueUserActivity:` and
    `scene:openURLContexts:` through `BranchScene.shared`. Here they are
    `requestDeepLinkDataWithScene:continueUserActivity:` and

@@ -205,12 +205,12 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
 - (void)testLegacySceneIdentifierEntryPointResolvesScene {
     UIScene *scene = [self waitForConnectedScene];
 
-    XCTestExpectation *called = [self expectationWithDescription:@"stored handler called"];
+    XCTestExpectation *called = [self expectationWithDescription:@"scene handler called"];
     __block UIScene *receivedScene = nil;
-    [self.branch setValue:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
         receivedScene = callbackScene;
         [called fulfill];
-    } forKey:@"deepLinkHandler"];
+    } forSceneIdentifier:scene.session.persistentIdentifier];
 
     [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:scene.session.persistentIdentifier];
 
@@ -230,6 +230,23 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     } forKey:@"deepLinkHandler"];
 
     [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-that-is-not-connected"];
+
+    [self completeRequest:[self onlyEnqueuedDeepLinkRequest] error:nil expectation:called];
+
+    XCTAssertTrue(sceneWasNil);
+}
+
+- (void)testConnectedSceneWithoutHandlerDeliversNilSceneToFallback {
+    UIScene *scene = [self waitForConnectedScene];
+
+    XCTestExpectation *called = [self expectationWithDescription:@"fallback handler called"];
+    __block BOOL sceneWasNil = NO;
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        sceneWasNil = (callbackScene == nil);
+        [called fulfill];
+    } forSceneIdentifier:@"scene-other-window"];
+
+    [self.branch requestDeepLinkDataWithScene:scene continueUserActivity:[self universalLinkActivity]];
 
     [self completeRequest:[self onlyEnqueuedDeepLinkRequest] error:nil expectation:called];
 

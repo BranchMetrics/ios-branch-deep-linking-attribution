@@ -2135,12 +2135,11 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     }
 }
 
-// Returns the handler registered for sceneIdentifier, or the fallback deep link handler when the
-// scene has none.
-- (callbackWithParamsAndScene)storedDeepLinkHandlerForSceneIdentifier:(NSString *)sceneIdentifier {
+// Returns the handler registered for sceneIdentifier, or nil when the scene has none.
+- (callbackWithParamsAndScene)sceneDeepLinkHandlerForSceneIdentifier:(NSString *)sceneIdentifier {
+    if (!sceneIdentifier.length) return nil;
     @synchronized (self) {
-        callbackWithParamsAndScene handler = sceneIdentifier.length ? self.sceneDeepLinkHandlers[sceneIdentifier] : nil;
-        return handler ?: [self fallbackDeepLinkHandler];
+        return self.sceneDeepLinkHandlers[sceneIdentifier];
     }
 }
 
@@ -2199,8 +2198,8 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 }
 
 // Delivers a deep link result to callback. When callback is nil, delivers it to the handler registered
-// for sceneIdentifier, or to the fallback deep link handler when that scene has none. The handler also
-// receives the connected scene identified by sceneIdentifier. Call on the main thread.
+// for sceneIdentifier together with the connected scene identified by sceneIdentifier, or, when that
+// scene has no handler, to the fallback deep link handler with a nil scene. Call on the main thread.
 - (void)deliverDeepLinkParams:(NSDictionary *)params
                         error:(NSError *)error
                      callback:(callbackWithParams)callback
@@ -2210,14 +2209,20 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
         return;
     }
 
-    callbackWithParamsAndScene handler = [self storedDeepLinkHandlerForSceneIdentifier:sceneIdentifier];
-    if (handler) {
-        handler(params, error, [self connectedSceneForIdentifier:sceneIdentifier]);
+    callbackWithParamsAndScene sceneHandler = [self sceneDeepLinkHandlerForSceneIdentifier:sceneIdentifier];
+    if (sceneHandler) {
+        sceneHandler(params, error, [self connectedSceneForIdentifier:sceneIdentifier]);
+        return;
+    }
+
+    callbackWithParamsAndScene fallbackHandler = [self fallbackDeepLinkHandler];
+    if (fallbackHandler) {
+        fallbackHandler(params, error, nil);
     }
 }
 
 // Calls requestDeepLinkData:callback: with no callback.
-// Resolves branchLink with no callback of its own; the result goes to the stored deep link handler.
+// Resolves branchLink with no callback of its own; the result goes to the fallback deep link handler.
 - (void)requestDeepLinkData:(nullable NSString *)branchLink {
     [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:nil];
 }
@@ -2226,14 +2231,14 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     [self requestDeepLinkData:branchLink callback:callback sceneIdentifier:nil];
 }
 
-// Resolves branchLink with no callback of its own. The stored deep link handler receives the result
-// and the scene identified by sceneIdentifier.
+// Resolves branchLink with no callback of its own. The result goes to the handler registered for
+// sceneIdentifier, or to the fallback deep link handler when that scene has none.
 - (void)requestDeepLinkData:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier {
     [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:sceneIdentifier];
 }
 
-// Resolves branchLink. callback receives the result; when it is nil, the stored deep link handler does,
-// together with the scene identified by sceneIdentifier.
+// Resolves branchLink. callback receives the result; when it is nil, the handler registered for
+// sceneIdentifier does, or the fallback deep link handler when that scene has none.
 - (void)requestDeepLinkData:(NSString *)branchLink
                    callback:(nullable callbackWithParams)callback
             sceneIdentifier:(nullable NSString *)sceneIdentifier {
