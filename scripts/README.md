@@ -209,10 +209,14 @@ longer possible because every field's value is visible in the CI log.
 
 ## Test results report
 
-`collect_results.py` reads the folder that a local run of the test automation
-leaves behind (BranchSDKTests, the validator's self-tests and the L1 wire
-gate's steps) and writes `results.json`, then a report as HTML and Markdown.
-The docstring at the top of the script lists the files it reads.
+`collect_results.py` reads the folder that a run of the test automation fills,
+in a workflow job or locally: BranchSDKTests, the validator's self-tests and the
+L1 wire gate's steps. It writes `results.json`, then a report as HTML and
+Markdown, with only the suites the folder has outputs for. The docstring at the
+top of the script lists the files it reads. The `verify` job and the L1 gate job call it in
+their "Report the results" step; `docs/testing.md` says where the report goes. In a GitHub Actions job it takes
+the commit, branch, workflow name and run link from the job's environment, and
+the pages link only to the screenshots.
 
 ```bash
 python3 scripts/collect_results.py path/to/run --validator-dir path/to/tested/tree/scripts
@@ -222,6 +226,17 @@ python3 scripts/collect_results.py path/to/run --validator-dir path/to/tested/tr
 against, so the report states what each scenario asserted. The unit test
 counts come from the `.xcresult` bundle through `xcresulttool`, and the report
 links to the bundle, which opens in Xcode, instead of listing the tests.
+
+Each scenario gets a table of the requests it sent: every check its contract
+makes, with what was expected, what the capture holds and the validator's
+verdict on that check, and the link fields each request carried. The
+link_data of each /v3/events/open is compared with the data in the response
+to the /v3/deeplink before it, which the capture logs. Link fields
+and flags show their values; device identifiers, keys, addresses and
+timestamps show only whether they are present. Under each table, the request
+and response logs show every request's body and the response logged for it,
+with device identifiers, keys, addresses and timestamps redacted. When the run folder has
+`screenshots/<scenario>.png`, the report shows it next to the table.
 
 `results_report.py` renders one run's `results.json` as HTML and Markdown, and
 `collect_results.py` calls it. The Android repo keeps an identical copy of it;

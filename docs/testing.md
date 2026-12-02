@@ -61,6 +61,50 @@ python3 -m unittest scripts.test_validate_l1_logs -v   # validator self-tests
 The validator's self-test runs **before** the real validation on purpose: a broken validator
 would otherwise show up as a false PASS.
 
+## Test results report
+
+The `verify` job in `verify.yml` and the `validate-wire-logs` job in `layer1-logger-tests.yml` each
+end with a "Report the results" step. It writes the job's report into the run summary, on the run's
+page, and uploads it as an artifact: `unit-test-report` from `verify`, `l1-report` from the L1 gate.
+The artifact holds `report.html`, `report.md` (the same text as the run summary) and `results.json`,
+and the L1 gate's also holds a screenshot of each scenario. The Xcode 27 preview jobs write no report.
+
+Each L1 scenario gets a table of the requests it sent, with each check its contract makes, and under
+it the request and response logs. Device identifiers, keys, addresses and timestamps are redacted.
+The raw captures and the validator output stay on the runner.
+
+W1 and H1 show as not run in a workflow run: a GitHub runner sends a Universal Link to Safari instead
+of the TestBed (EMT-4446), so the workflow does not run them. They run locally with
+`scripts/run_h2_hot.sh`.
+
+To build a report from a local run, put its outputs in one folder as the docstring of
+`scripts/collect_results.py` lists them, then:
+
+```bash
+python3 scripts/collect_results.py path/to/run --out path/to/report   # writes report.html and report.md
+```
+
+### Running a job locally with act
+
+[act](https://github.com/nektos/act) can run either job on a Mac, without Docker, on the Mac itself:
+
+```bash
+act workflow_dispatch -W .github/workflows/layer1-logger-tests.yml -j validate-wire-logs \
+  -P macos-15=-self-hosted --artifact-server-path /path/to/artifacts --artifact-server-addr 127.0.0.1
+```
+
+act prints the run summary in its log after "Summary -", and its artifact server saves the
+artifact as a zip under `--artifact-server-path`. On a Mac host, act:
+
+- runs every action on the Mac, outside any sandbox. `maxim-lobanov/setup-xcode` switches the Xcode
+  the whole Mac uses, so skip it, and `actions/setup-python`, with `if: ${{ !env.ACT }}`.
+- copies the checkout into a folder with another name, which breaks the TestBed's relative package
+  path (`../../ios-branch-deep-linking-attribution` in `Branch-TestBed.xcodeproj`). Run from a
+  throwaway copy with that path changed to `..`.
+- needs the simulator runtime the steps pin (`iOS-18-5`) or a copy with the pins changed, and
+  `xcpretty` on `PATH` for `verify`.
+- serves artifacts on the Mac's outbound address unless `--artifact-server-addr 127.0.0.1` is given.
+
 ## Writing tests here
 
 - **Assert on the server interface, not on enqueue.** Attribution level `NONE` drops a request

@@ -32,11 +32,36 @@ jobs:
           echo "branch=${{ github.ref }}" >> $GITHUB_OUTPUT
           ./scripts/getSimulator
           DESTINATION="platform=iOS Simulator,name=$(cat ./iphoneSim),OS=latest"
+          mkdir -p "$RUNNER_TEMP/unit-results"
           xcodebuild test \
             -project BranchSDK.xcodeproj \
             -scheme BranchSDKTests \
             -destination "$DESTINATION" \
-            -testPlan BranchSDKTests | xcpretty && exit ${PIPESTATUS[0]}
+            -testPlan BranchSDKTests \
+            -resultBundlePath "$RUNNER_TEMP/unit-results/unit.xcresult" | xcpretty && exit ${PIPESTATUS[0]}
+
+      # The run summary is the report. The upload holds the report only; the result bundle stays on the runner.
+      - name: Report the results
+        id: report
+        if: always()
+        run: |
+          R="$RUNNER_TEMP/unit-results"
+          mkdir -p "$R"
+          echo "xcode: $(xcodebuild -version | tr '\n' ' ')" > "$R/SUMMARY.txt"
+          python3 scripts/collect_results.py "$R" --out "$R/report"
+          cat "$R/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: always() && steps.report.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: |
+            ${{ runner.temp }}/unit-results/report.html
+            ${{ runner.temp }}/unit-results/report.md
+            ${{ runner.temp }}/unit-results/results.json
+          if-no-files-found: ignore
+
 
   # Xcode 27 sibling of `verify`.
   # Non-blocking (continue-on-error): xcode-27 is a preview runner image.

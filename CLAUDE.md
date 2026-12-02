@@ -23,6 +23,9 @@ xcodebuild test -project BranchSDK.xcodeproj -scheme BranchSDKTests \
 to `Branch-TestBed/Branch-SDK-Tests/` will not run. Which workflows actually work, and which are
 dead because they still shell out to fastlane: `docs/testing.md`.
 
+The unit test job and the L1 gate job each put a test results report in the run summary and upload
+it as an artifact. Where to find it, and how to build one from a local run: `docs/testing.md`.
+
 ## Rules that are easy to get wrong
 
 - **Change the version only with `scripts/version.sh`** (`-s 4.0.0-beta.3`, `-i`). It keeps four
@@ -71,5 +74,5 @@ Read on demand. These are not loaded into context automatically, so open the one
 | `docs/differences-from-master.md` | porting anything from `master`, or reading a `master` stack trace |
 | `docs/code-map.md` | looking for where anything lives |
 | `docs/architecture.md` | editing `BNCServerRequestQueue.m`, `BNCServerRequestOperation.m`, the `/v3` flow, or anything touching request ordering |
-| `docs/testing.md` | adding a test, or trusting a CI result |
+| `docs/testing.md` | adding a test, trusting a CI result, or reading or building a test results report |
 | `docs/releasing.md` | touching a version literal, the podspec, `Package.swift`, or anything IDFA or tvOS |

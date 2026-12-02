@@ -315,7 +315,7 @@ class ColdUriSchemeWiringTests(unittest.TestCase):
         self.assertEqual(workflow.count(f"COLD_URL: {COLD_SCHEME_URL}"), 2)
         self.assertEqual(workflow.count('- "scripts/run_cold_launch.sh"'), 2)
         self.assertIn("if: steps.c2.outcome == 'failure'", workflow)
-        self.assertIn("$c2_text", self._step(workflow, "Write run summary"))
+        self.assertIn("steps.c2capture.outcome", self._step(workflow, "Report the results"))
 
 
 def _fixture_bytes(name):
