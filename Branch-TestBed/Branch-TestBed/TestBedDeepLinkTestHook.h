@@ -25,6 +25,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface TestBedDeepLinkTestHook : NSObject
 
+#if DEBUG
+/// The first connected `UIWindowScene`, or nil when none is connected.
++ (nullable UIWindowScene *)connectedWindowScene;
+
+/// Runs `deliver` once on the main queue, when `BranchDidStartSessionNotification` first fires. The SDK
+/// posts it when the launch's `/v3/events/open` completes. With `fallback` above zero, runs `deliver`
+/// after that many seconds if the notification has not fired by then; with zero, only on the notification.
++ (void)deliverAfterSessionStart:(dispatch_block_t)deliver fallbackAfter:(NSTimeInterval)fallback;
+#endif
+
 /// Returns `connectionOptions` with the `-testDeepLinkURL` link added as a web-browsing user
 /// activity, the way iOS hands a cold Universal Link to a scene-based app. Returns the input
 /// unchanged when the argument is absent or not a valid URL, and in release builds.

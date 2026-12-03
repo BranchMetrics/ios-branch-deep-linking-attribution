@@ -733,21 +733,32 @@ def validate_entries(entries, contract):
 
 
 def assert_delivered_url(entries, url):
-    """Check that each resolve, and each open carrying link_data, carries `url`, the URL the driver delivered.
+    """Check that `url`, the URL the driver delivered, is the link on the wire: each resolve that carries a
+    link carries `url` as external_intent_uri (a scheme link) or universal_link_url (a Universal Link), at
+    least one resolve carries a link, and each open with link_data carries `url` as +non_branch_link or
+    ~referring_link. A resolve with no link is not checked, so a launch's resolve before a late link passes.
     Skipping opens without link_data removes a failure only for contracts that do not require it on every open."""
-    errors = []
+    errors, resolved = [], False
     for entry in entries:
         if entry["uri"] == "/v3/deeplink":
-            actual = lookup_field(entry["request"], "external_intent_uri")
+            links = [lookup_field(entry["request"], f) for f in ("external_intent_uri", "universal_link_url")]
+            links = [link for link in links if is_present(link)]
+            if not links:
+                continue
+            resolved = True
         elif entry["uri"] == "/v3/events/open":
             link_data = lookup_field(entry["request"], "link_data")
             if not is_present(link_data):
                 continue
-            actual = link_data.get("+non_branch_link") if isinstance(link_data, dict) else None
+            links = [link_data.get(f) for f in ("+non_branch_link", "~referring_link")] if isinstance(link_data, dict) else []
+            links = [link for link in links if is_present(link)]
         else:
             continue
-        if actual != url:
+        if url not in links:
+            actual = links[0] if len(links) == 1 else (links or None)
             errors.append(f"Expected '{entry['uri']}' to carry the delivered URL {url}, got {actual!r}.")
+    if not resolved:
+        errors.insert(0, f"Expected a '/v3/deeplink' to carry the delivered URL {url}, but none carried a link.")
     return errors
 
 
@@ -792,7 +803,9 @@ def main():
     )
     parser.add_argument(
         "--url",
-        help="URL the driver delivered; every resolve and every open carrying link_data must carry it",
+        help="URL the driver delivered: every resolve that carries a link, and at least one, must carry it as "
+        "external_intent_uri or universal_link_url, and every open with link_data as +non_branch_link or "
+        "~referring_link",
     )
     args = parser.parse_args()
     log_file_path = args.log_file

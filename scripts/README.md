@@ -100,7 +100,8 @@ python3 scripts/validate_l1_logs.py /tmp/n3/wire-attribution_none.txt --scenario
 COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-late_userActivity OUTPUT_DIR=/tmp/n4 \
 COLD_LAUNCH_ARGS='-testLateDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b' \
 COLD_EXPECT_MARKER=continueUserActivity ./scripts/run_cold_launch.sh
-python3 scripts/validate_l1_logs.py /tmp/n4/wire-late_userActivity.txt --scenario late_userActivity
+python3 scripts/validate_l1_logs.py /tmp/n4/wire-late_userActivity.txt --scenario late_userActivity \
+  --url https://bnctestbed.app.link/7HTLJ2jXi3b
 ```
 
 The TestBed makes one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`
