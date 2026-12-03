@@ -214,7 +214,8 @@ in a workflow job or locally: BranchSDKTests, the validator's self-tests and the
 L1 wire gate's steps. It writes `results.json`, then a report as HTML and
 Markdown, with only the suites the folder has outputs for. The docstring at the
 top of the script lists the files it reads. The `verify` job and the L1 gate job call it in
-their "Report the results" step; `docs/testing.md` says where the report goes. In a GitHub Actions job it takes
+their "Report the results" step, and `run_l1_local.sh` calls it after running
+the L1 gate on a local simulator; `docs/testing.md` says where the report goes. In a GitHub Actions job it takes
 the commit, branch, workflow name and run link from the job's environment, and
 the pages link only to the screenshots.
 

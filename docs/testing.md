@@ -74,14 +74,28 @@ it the request and response logs. Device identifiers, keys, addresses and timest
 The raw captures and the validator output stay on the runner.
 
 W1 and H1 show as not run in a workflow run: a GitHub runner sends a Universal Link to Safari instead
-of the TestBed (EMT-4446), so the workflow does not run them. They run locally with
-`scripts/run_h2_hot.sh`.
+of the TestBed (EMT-4446), so the workflow does not run them. They run locally.
 
-To build a report from a local run, put its outputs in one folder as the docstring of
-`scripts/collect_results.py` lists them, then:
+### Running the L1 gate locally
+
+`scripts/run_l1_local.sh` runs the L1 job's steps on a local simulator, plus W1 and H1, and writes the
+report. Run it from the repository root; the folder must be named `ios-branch-deep-linking-attribution`,
+because the TestBed finds the SDK package at `../../ios-branch-deep-linking-attribution`.
 
 ```bash
-python3 scripts/collect_results.py path/to/run --out path/to/report   # writes report.html and report.md
+scripts/run_l1_local.sh l1-run        # then open l1-run/report.html
+```
+
+It runs on a simulator named "Branch L1 iPhone 16" on iOS 18.5, the runtime the workflow pins, and
+creates it when it is missing. Set `SIM_NAME` and `SIM_RUNTIME` to use another one; the name must
+belong to one simulator only. `ONLY="cold_https hot_uriScheme"` runs just those scenarios. The
+script's header lists every option.
+
+For BranchSDKTests, save the result bundle into a folder and build the report from it:
+
+```bash
+xcodebuild test ... -resultBundlePath run/unit.xcresult
+python3 scripts/collect_results.py run --out run/report
 ```
 
 ### Running a job locally with act
