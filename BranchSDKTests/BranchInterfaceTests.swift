@@ -45,17 +45,14 @@ private final class FakeBranch: NSObject, BranchInterface {
 
     func requestDeepLinkData(userInfo: [AnyHashable: Any]?) {}
 
-    @available(iOS 13.0, macCatalyst 13.1, *)
     func requestDeepLinkData(sceneOptions connectionOptions: UIScene.ConnectionOptions?,
                              scene: UIScene,
                              callback: callbackWithParamsAndScene? = nil) {
         callback?(stubbedLatestParams, nil, scene)
     }
 
-    @available(iOS 13.0, *)
     func requestDeepLinkData(scene: UIScene, openURLContexts urlContexts: Set<UIOpenURLContext>) {}
 
-    @available(iOS 13.0, *)
     func requestDeepLinkData(scene: UIScene, userActivity: NSUserActivity) {}
 
     func sendOpen() {
