@@ -242,8 +242,8 @@ NONE_DEEPLINK_ABSENT = (
 #                   from counts.
 #
 # `cold_https`, `cold_uriScheme`, `cold_firstInstall`, `warm_uriScheme`,
-# `hot_uriScheme`, `organic_open`, `attribution_none` and `late_userActivity`
-# are test-plan scenarios. `install` and `deeplink` are not
+# `hot_uriScheme`, `warm_https_onNewIntent`, `organic_open`, `attribution_none`
+# and `late_userActivity` are test-plan scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
@@ -373,6 +373,19 @@ SCENARIO_CONTRACTS = {
         "counts": {"/v3/deeplink": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {"/v3/deeplink": {"external_intent_uri": 1}},
+        "carrying": {"/v3/events/open": {"link_data": 1}},
+        "carried_by_all": {"/v3/events/open": ("randomized_bundle_token",)},
+        "max_counts": {"/v3/events/open": 2},
+    },
+    # warm_https_onNewIntent: a Universal Link opened into the backgrounded app
+    # (run_h2_hot.sh with WARM=1), counted on the delivery delta (--pre). As in
+    # warm_uriScheme, a warm delivery can add a plain open without link_data,
+    # so opens are bounded rather than exact. Checked locally only: a GitHub
+    # runner sends a Universal Link to Safari instead of the TestBed (EMT-4446).
+    "warm_https_onNewIntent": {
+        "counts": {"/v3/deeplink": 1},
+        "order": (("/v3/deeplink", "/v3/events/open"),),
+        "fields": {"/v3/deeplink": {"universal_link_url": 1, "external_intent_uri": 0}},
         "carrying": {"/v3/events/open": {"link_data": 1}},
         "carried_by_all": {"/v3/events/open": ("randomized_bundle_token",)},
         "max_counts": {"/v3/events/open": 2},

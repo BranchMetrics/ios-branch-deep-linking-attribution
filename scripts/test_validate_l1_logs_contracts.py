@@ -224,7 +224,7 @@ class HotUriSchemeWiringTests(unittest.TestCase):
         self.assertIn('validate_l1_logs.py "$post" --scenario warm_uriScheme', step)
         self.assertIn('--pre "$pre" --url "$H2_URL"', step)
         self.assertIn('--scenario warm_uriScheme > /tmp/w2-markers.txt', step)
-        self.assertIn('WARM: "1"', workflow)
+        self.assertIn("HOT_SCENARIO: warm_uriScheme", self._step(workflow, "Capture warm_uriScheme"))
         # Without the capture-outcome check a relaunch caught by the driver would still be validated.
         self.assertIn("steps.w2capture.outcome", step)
 
@@ -585,6 +585,105 @@ class LateUserActivityWiringTests(unittest.TestCase):
         self.assertIn("addObserverForName:BranchDidStartSessionNotification", helper)
         self.assertIn("if (fallback > 0) {", helper)
 
+
+
+W1_URL = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+
+
+def _w1_entries():
+    return v.parse_branch_logs(os.path.join(FIXTURE_DIR, "warm_https_onNewIntent.txt"))
+
+
+def _validate_w1(entries):
+    with redirect_stdout(io.StringIO()):
+        return v.validate_entries(entries, v.contract_for("warm_https_onNewIntent"))
+
+
+class WarmHttpsOnNewIntentContractTests(unittest.TestCase):
+    """warm_https_onNewIntent: one /v3/deeplink with the link, one open carrying it, at most two opens."""
+
+    def test_the_warm_link_capture_passes(self):
+        # Delivery delta of a Universal Link opened into the backgrounded TestBed: the link's
+        # /v3/deeplink and open, then a plain open from the return to the foreground.
+        self.assertEqual(_validate_w1(_w1_entries()), [])
+
+    def test_one_open_also_passes(self):
+        entries = [e for e in _w1_entries() if not (e["uri"] == OPEN and "link_data" not in e["request"])]
+        self.assertEqual(len([e for e in entries if e["uri"] == OPEN]), 1)
+        self.assertEqual(_validate_w1(entries), [])
+
+    def test_a_second_link_carrying_open_fails(self):
+        entries = _w1_entries()
+        opens = [e for e in entries if e["uri"] == OPEN]
+        opens[-1]["request"]["link_data"] = opens[0]["request"]["link_data"]
+        errors = _validate_w1(entries)
+        self.assertEqual(
+            errors, ["Expected 1 of the '/v3/events/open' request(s) to carry 'link_data', but 2 of 2 did."]
+        )
+
+    def test_a_deeplink_without_the_link_fails(self):
+        entries = _w1_entries()
+        entries[0]["request"].pop("universal_link_url")
+        self.assertEqual(
+            _validate_w1(entries),
+            ["Expected 1 of the '/v3/deeplink' request(s) to carry 'universal_link_url', but 0 of 1 did."],
+        )
+
+    def test_a_scheme_deeplink_fails(self):
+        entries = _w1_entries()
+        entries[0]["request"]["external_intent_uri"] = "branchtest://open?scenario=W2"
+        self.assertEqual(
+            _validate_w1(entries), ["No '/v3/deeplink' request may carry 'external_intent_uri', but 1 of 1 did."]
+        )
+
+    def test_an_install_shaped_open_fails(self):
+        entries = _w1_entries()
+        [e for e in entries if e["uri"] == OPEN][-1]["request"].pop("randomized_bundle_token")
+        errors = _validate_w1(entries)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("must carry 'randomized_bundle_token'", errors[0])
+
+    def test_the_delivered_link_passes_the_url_check(self):
+        # --url reads the resolve's universal_link_url and the open's ~referring_link.
+        self.assertEqual(v.assert_delivered_url(_w1_entries(), W1_URL), [])
+
+    def test_another_delivered_link_fails_the_url_check(self):
+        # The resolve and the link-carrying open each fail; the open without link_data is not checked.
+        errors = v.assert_delivered_url(_w1_entries(), OTHER_LINK)
+        self.assertEqual(
+            errors,
+            [
+                f"Expected '/v3/deeplink' to carry the delivered URL {OTHER_LINK}, got {W1_URL!r}.",
+                f"Expected '{OPEN}' to carry the delivered URL {OTHER_LINK}, got {W1_URL!r}.",
+            ],
+        )
+
+
+class WarmHttpsWiringTests(unittest.TestCase):
+    """W1 is checked locally; the workflow must say why it does not run it."""
+
+    def _read(self, *parts):
+        with open(os.path.join(REPO_ROOT, *parts)) as f:
+            return f.read()
+
+    def test_the_warm_row_names_w1_as_not_run_on_ci(self):
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        self.assertIn(
+            'warm_defer="warm_https_onNewIntent not run: a GitHub runner does not route Universal Links '
+            'to the simulator (EMT-4446)"',
+            workflow,
+        )
+        self.assertNotIn("warm_https_onNewIntent not implemented", workflow)
+
+    def test_the_driver_runs_w1_warm_and_gates_on_markers(self):
+        driver = self._read("scripts", "run_h2_hot.sh")
+        # A warm_ scenario sets WARM itself, and WARM=1 cannot turn a hot https delivery warm.
+        self.assertIn("warm_uriScheme|warm_https_onNewIntent) WARM=1 ;;", driver)
+        self.assertIn('hot_https_foreground) [ "$WARM" != "1" ] || fail', driver)
+        # Only the Universal Link scenarios gate on the markers inside the driver.
+        self.assertIn("    hot_https_foreground|warm_https_onNewIntent)\n        python3", driver)
+        # Only the scheme scenarios reinstall; W1 keeps the install, so the associated domain stays fetched.
+        self.assertIn("    hot_uriScheme|warm_uriScheme) xcrun simctl uninstall", driver)
 
 def _fixture_bytes(name):
     with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
