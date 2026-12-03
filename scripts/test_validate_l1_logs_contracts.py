@@ -26,6 +26,9 @@ FIXTURE_DIR = os.path.join(THIS_DIR, "fixtures")
 REPO_ROOT = os.path.dirname(THIS_DIR)
 # The URL the hot_uriScheme fixture was captured with.
 FIXTURE_URL = "branchtest://probe?run=D1"
+# The link late_userActivity delivers, and another link of the same TestBed domain.
+LATE_URL = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+OTHER_LINK = "https://bnctestbed.app.link/other"
 
 
 def _validate(fixture_name, scenario, drop=None):
@@ -157,6 +160,38 @@ class DeliveredUrlTests(unittest.TestCase):
         self.assertEqual(len(errors), 2, errors)
         self.assertIn("'/v3/deeplink'", errors[0])
         self.assertIn("'/v3/events/open'", errors[1])
+
+    def _late_entries(self):
+        return v.parse_branch_logs(os.path.join(FIXTURE_DIR, "late_userActivity.txt"))
+
+    def test_a_late_universal_link_passes_and_the_launch_resolve_is_not_checked(self):
+        # The launch's /v3/deeplink carries no link; the late one carries it as universal_link_url,
+        # and the late open's link_data as ~referring_link.
+        self.assertEqual(v.assert_delivered_url(self._late_entries(), LATE_URL), [])
+
+    def test_a_late_open_crediting_another_link_fails(self):
+        entries = self._late_entries()
+        [e for e in entries if e["uri"] == OPEN][-1]["request"]["link_data"]["~referring_link"] = OTHER_LINK
+        errors = v.assert_delivered_url(entries, LATE_URL)
+        self.assertEqual(
+            errors, [f"Expected '{OPEN}' to carry the delivered URL {LATE_URL}, got {OTHER_LINK!r}."]
+        )
+
+    def test_a_late_resolve_of_another_link_fails(self):
+        entries = self._late_entries()
+        [e for e in entries if e["uri"] == "/v3/deeplink"][-1]["request"]["universal_link_url"] = OTHER_LINK
+        errors = v.assert_delivered_url(entries, LATE_URL)
+        self.assertEqual(
+            errors, [f"Expected '/v3/deeplink' to carry the delivered URL {LATE_URL}, got {OTHER_LINK!r}."]
+        )
+
+    def test_no_resolve_carrying_a_link_fails(self):
+        entries = self._late_entries()
+        [e for e in entries if e["uri"] == "/v3/deeplink"][-1]["request"].pop("universal_link_url")
+        errors = v.assert_delivered_url(entries, LATE_URL)
+        self.assertEqual(
+            errors[0], f"Expected a '/v3/deeplink' to carry the delivered URL {LATE_URL}, but none carried a link."
+        )
 
 
 class HotUriSchemeWiringTests(unittest.TestCase):
@@ -346,6 +381,17 @@ class OrganicOpenContractTests(unittest.TestCase):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("No '/v3/deeplink' request may carry 'universal_link_url'", errors[0])
 
+    def test_a_deeplink_carrying_ios_app_link_url_fails(self):
+        # The SDK sets ios_app_link_url whenever a URL reaches the /v3/deeplink.
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "organic_open.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/deeplink":
+                entry["request"]["ios_app_link_url"] = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("organic_open"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("No '/v3/deeplink' request may carry 'ios_app_link_url'", errors[0])
+
     def test_the_install_run_fails(self):
         # A first launch has no token yet; organic_open is an open on an installed app.
         errors = _validate("install.txt", "organic_open")
@@ -403,7 +449,8 @@ class NegativeScenarioWiringTests(unittest.TestCase):
 
     def test_the_testbed_sets_the_level_before_the_launch_call(self):
         app_delegate = self._read("Branch-TestBed", "Branch-TestBed", "AppDelegate.m")
-        launch = app_delegate.split("didFinishLaunchingWithOptions:", 1)[1].split("\n}\n", 1)[0]
+        launch = app_delegate.split("didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {", 1)[1]
+        launch = launch.split("\n}\n", 1)[0]
         # In didFinishLaunching, so it runs before the scene delegate's launch call.
         self.assertIn("[self applyTestAttributionLevel];", launch)
         hook = app_delegate.split("- (void)applyTestAttributionLevel {", 1)[1].split("\n}\n", 1)[0]
@@ -511,6 +558,10 @@ class LateUserActivityWiringTests(unittest.TestCase):
             'validate_l1_logs.py "$OUTPUT_DIR/wire-late_userActivity.txt" --scenario late_userActivity', step
         )
         self.assertIn("steps.n4capture.outcome", step)
+        # The link the capture delivers is the one the validation expects on the wire.
+        self.assertIn(f"LATE_URL: {LATE_URL}", step)
+        self.assertIn('--url "$LATE_URL"', step)
+        self.assertIn(f"-testLateDeepLinkURL {LATE_URL}", capture)
         self.assertIn("if: steps.n4.outcome == 'failure'", workflow)
         summary = self._step(workflow, "Write run summary")
         self.assertIn("$ns_text, $n4_text |", summary)
@@ -518,15 +569,21 @@ class LateUserActivityWiringTests(unittest.TestCase):
     def test_the_testbed_delivers_the_late_link_after_an_open_completes(self):
         testbed = ("Branch-TestBed", "Branch-TestBed")
         app_delegate = self._read(*testbed, "AppDelegate.m")
-        launch = app_delegate.split("didFinishLaunchingWithOptions:", 1)[1].split("\n}\n", 1)[0]
+        launch = app_delegate.split("didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {", 1)[1]
+        launch = launch.split("\n}\n", 1)[0]
         self.assertIn("[TestBedDeepLinkTestHook installLateDeliveryIfRequested];", launch)
         hook = self._read(*testbed, "TestBedDeepLinkTestHook.m")
         late = hook.split("+ (void)installLateDeliveryIfRequested {", 1)[1].split("\n}\n", 1)[0]
         # Gated on the notification the SDK posts when an open completes, with no timed
         # fallback, so the delivery is late by construction and never races the launch.
-        self.assertIn("addObserverForName:BranchDidStartSessionNotification", late)
-        self.assertNotIn("dispatch_after", late)
+        self.assertIn("[self deliverAfterSessionStart:^{", late)
+        self.assertIn("} fallbackAfter:0];", late)
         self.assertIn("[sceneDelegate scene:scene continueUserActivity:activity]", late)
+        helper = hook.split(
+            "+ (void)deliverAfterSessionStart:(dispatch_block_t)deliver fallbackAfter:(NSTimeInterval)fallback {", 1
+        )[1].split("\n}\n", 1)[0]
+        self.assertIn("addObserverForName:BranchDidStartSessionNotification", helper)
+        self.assertIn("if (fallback > 0) {", helper)
 
 
 

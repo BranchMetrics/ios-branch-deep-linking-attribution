@@ -186,6 +186,32 @@ REQUIRED_PER_ENDPOINT = {
 ATTRIBUTION_LEVEL_FULL = "FULL"
 ATTRIBUTION_LEVEL_NONE = "NONE"
 
+# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
+# -addOpenTokensToJSON:, -addTimestampsToJSON:, the device block in
+# -updateDeviceInfoToMutableDictionary:, -addPartnerParametersToJSON: and
+# -addODMInfoToJSON:. Read from the iOS code, not copied from the Android list:
+# iOS does not gate `identity`, which Android does.
+NONE_DEEPLINK_ABSENT = (
+    "randomized_device_token",
+    "randomized_bundle_token",
+    "first_install_time",
+    "latest_install_time",
+    "lastest_update_time",
+    "previous_update_time",
+    "update",
+    "hardware_id",
+    "hardware_id_type",
+    "is_hardware_id_real",
+    "ios_vendor_id",
+    "anon_id",
+    "local_ip",
+    "opted_in_status",
+    "first_opt_in",
+    "partner_data",
+    "odm_info",
+    "odm_first_open_timestamp",
+)
+
 # What the wire must look like after a scenario ran. All endpoint names live
 # here rather than in the checks, so the same checks serve Android's `/v1/*`
 # capture and this line's `/v3/*` one.
@@ -218,28 +244,6 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 # `hot_uriScheme`, `warm_https_onNewIntent`, `organic_open`, `attribution_none`
 # and `late_userActivity` are test-plan scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
-# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
-# -addOpenTokensToJSON:, -addTimestampsToJSON: and the device block in
-# -updateDeviceInfoToMutableDictionary:. Read from the iOS code, not copied from
-# the Android list: iOS does not gate `identity`, which Android does.
-NONE_DEEPLINK_ABSENT = (
-    "randomized_device_token",
-    "randomized_bundle_token",
-    "first_install_time",
-    "latest_install_time",
-    "lastest_update_time",
-    "previous_update_time",
-    "update",
-    "hardware_id",
-    "hardware_id_type",
-    "is_hardware_id_real",
-    "ios_vendor_id",
-    "anon_id",
-    "local_ip",
-    "opted_in_status",
-    "first_opt_in",
-)
-
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
     # `randomizedBundleToken` persists and `Branch.m:2226` decides install
@@ -267,7 +271,7 @@ SCENARIO_CONTRACTS = {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {
-            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0},
+            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0, "ios_app_link_url": 0},
             "/v3/events/open": {"link_data": 0, "randomized_bundle_token": 1},
         },
     },
@@ -277,12 +281,13 @@ SCENARIO_CONTRACTS = {
     # endpoints are counted, so other traffic such as link creation is outside
     # this contract. The /v3/deeplink carries none of NONE_DEEPLINK_ABSENT and
     # does carry tracking_disabled, which -addDefaultRequestDataToJSON: sets at
-    # NONE.
+    # NONE. It must also carry `ios_app_link_url`, which BNCRequestFactory sets
+    # whenever a URL reaches the request, so a launch at NONE with no link fails.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
         "fields": {
-            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1},
+            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1, "ios_app_link_url": 1},
         },
     },
     # late_userActivity: a launch with no link, then the link's activity
@@ -741,21 +746,32 @@ def validate_entries(entries, contract):
 
 
 def assert_delivered_url(entries, url):
-    """Check that each resolve, and each open carrying link_data, carries `url`, the URL the driver delivered.
+    """Check that `url`, the URL the driver delivered, is the link on the wire: each resolve that carries a
+    link carries `url` as external_intent_uri (a scheme link) or universal_link_url (a Universal Link), at
+    least one resolve carries a link, and each open with link_data carries `url` as +non_branch_link or
+    ~referring_link. A resolve with no link is not checked, so a launch's resolve before a late link passes.
     Skipping opens without link_data removes a failure only for contracts that do not require it on every open."""
-    errors = []
+    errors, resolved = [], False
     for entry in entries:
         if entry["uri"] == "/v3/deeplink":
-            actual = lookup_field(entry["request"], "external_intent_uri")
+            links = [lookup_field(entry["request"], f) for f in ("external_intent_uri", "universal_link_url")]
+            links = [link for link in links if is_present(link)]
+            if not links:
+                continue
+            resolved = True
         elif entry["uri"] == "/v3/events/open":
             link_data = lookup_field(entry["request"], "link_data")
             if not is_present(link_data):
                 continue
-            actual = link_data.get("+non_branch_link") if isinstance(link_data, dict) else None
+            links = [link_data.get(f) for f in ("+non_branch_link", "~referring_link")] if isinstance(link_data, dict) else []
+            links = [link for link in links if is_present(link)]
         else:
             continue
-        if actual != url:
+        if url not in links:
+            actual = links[0] if len(links) == 1 else (links or None)
             errors.append(f"Expected '{entry['uri']}' to carry the delivered URL {url}, got {actual!r}.")
+    if not resolved:
+        errors.insert(0, f"Expected a '/v3/deeplink' to carry the delivered URL {url}, but none carried a link.")
     return errors
 
 
@@ -800,7 +816,9 @@ def main():
     )
     parser.add_argument(
         "--url",
-        help="URL the driver delivered; every resolve and every open carrying link_data must carry it",
+        help="URL the driver delivered: every resolve that carries a link, and at least one, must carry it as "
+        "external_intent_uri or universal_link_url, and every open with link_data as +non_branch_link or "
+        "~referring_link",
     )
     args = parser.parse_args()
     log_file_path = args.log_file
