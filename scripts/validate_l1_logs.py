@@ -242,7 +242,7 @@ SCENARIO_CONTRACTS = {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {
-            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0},
+            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0, "ios_app_link_url": 0},
             "/v3/events/open": {"link_data": 0, "randomized_bundle_token": 1},
         },
     },
@@ -251,11 +251,13 @@ SCENARIO_CONTRACTS = {
     # is not, so the resolution goes out and the open does not. Only those two
     # endpoints are counted, so other traffic such as link creation is outside
     # this contract. The test plan also asks that identifiers be cleared, which
-    # is a field-level assertion this layer does not make.
+    # is a field-level assertion this layer does not make. The /v3/deeplink must
+    # carry `ios_app_link_url`, which BNCRequestFactory sets whenever a URL
+    # reaches the request, so a launch at NONE with no link fails.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
-        "fields": {},
+        "fields": {"/v3/deeplink": {"ios_app_link_url": 1}},
     },
     # cold_https: a Universal Link delivered into a freshly launched
     # process. One open, not two: iOS hands a cold Universal Link to a
