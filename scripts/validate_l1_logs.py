@@ -156,9 +156,10 @@ REQUIRED_V2_EVENT_NOT_NONE = ["idfv"]
 #
 # `/v3/deeplink` shares the open contract because it IS the open payload:
 # BNCRequestFactory.dataForDeepLinkWithURLString: copies
-# dataForRequestOpenWithURLString: and adds `ios_app_link_url`. That extra
-# key is NOT required — it is only set when the resolution was driven by a
-# URL, and captured cold-resolution payloads do not carry it.
+# dataForRequestOpenWithURLString: and adds `ios_app_link_url`, the link URL
+# the request was given. That key is not required here because a
+# `/v3/deeplink` without a link (organic_open) does not carry it; the
+# scenario contracts below require or forbid it.
 REQUIRED_PER_ENDPOINT = {
     "/v3/events/open": {
         "always": REQUIRED_COMMON,
@@ -212,7 +213,8 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #                   from counts.
 #
 # `cold_https`, `cold_uriScheme`, `cold_firstInstall`, `warm_uriScheme`,
-# `hot_uriScheme` and `attribution_none` are test-plan scenarios. `install` and `deeplink` are not
+# `hot_uriScheme`, `organic_open` and `attribution_none` are test-plan
+# scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
@@ -232,16 +234,31 @@ SCENARIO_CONTRACTS = {
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {},
     },
+    # organic_open: a launch with no link on a device that already has the app
+    # (run_cold_launch.sh with no URL). The launch call sends its /v3/deeplink
+    # with no URL, then the open. Neither carries a link: an open with
+    # `link_data` would credit this launch to a link that did not drive it. The
+    # open carries the token, which separates it from the install run.
+    "organic_open": {
+        "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
+        "order": (("/v3/deeplink", "/v3/events/open"),),
+        "fields": {
+            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0, "ios_app_link_url": 0},
+            "/v3/events/open": {"link_data": 0, "randomized_bundle_token": 1},
+        },
+    },
     # attribution_none: a link resolved while the consumer-protection level
     # is NONE. Resolution is exempt from the NONE gate and the attributed open
     # is not, so the resolution goes out and the open does not. Only those two
     # endpoints are counted, so other traffic such as link creation is outside
     # this contract. The test plan also asks that identifiers be cleared, which
-    # is a field-level assertion this layer does not make.
+    # is a field-level assertion this layer does not make. The /v3/deeplink must
+    # carry `ios_app_link_url`, which BNCRequestFactory sets whenever a URL
+    # reaches the request, so a launch at NONE with no link fails.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
-        "fields": {},
+        "fields": {"/v3/deeplink": {"ios_app_link_url": 1}},
     },
     # cold_https: a Universal Link delivered into a freshly launched
     # process. One open, not two: iOS hands a cold Universal Link to a

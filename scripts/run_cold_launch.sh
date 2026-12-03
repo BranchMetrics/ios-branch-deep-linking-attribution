@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
 #
-# Cold-launch driver for the iOS Branch SDK TestBed (cold_uriScheme).
+# Cold-launch driver for the iOS Branch SDK TestBed (cold_uriScheme,
+# organic_open, attribution_none).
 #
 # Installs the TestBed and launches it once with no link, so the cold launch is
-# an open on an installed app, as in cold_https. Ends the process, then opens
-# COLD_URL with `simctl openurl`: LaunchServices starts the TestBed with the URL
-# in its scene connection options, as iOS does. Copies branchlogs.txt once the
-# launch settles. The app deletes branchlogs.txt on every launch, so the capture
-# holds the cold launch only. Validate cold_uriScheme with:
+# an open on an installed app, as in cold_https. Ends the process, then starts
+# a new one: with COLD_URL set, by opening it with `simctl openurl`, so
+# LaunchServices starts the TestBed with the URL in its scene connection
+# options, as iOS does; without it, with `simctl launch` and COLD_LAUNCH_ARGS.
+# Copies branchlogs.txt once the launch settles. The app deletes branchlogs.txt
+# on every launch, so the capture holds the cold launch only. Validate
+# cold_uriScheme with:
 #
 #   validate_l1_logs.py "$OUTPUT_DIR/wire-cold_uriScheme.txt" \
 #       --scenario cold_uriScheme --url "$COLD_URL"
 #
 # Required env:
 #   COLD_EXPECT_RUNTIME - runtime the device must be on, for example iOS-18-5
-#   COLD_URL            - URL that starts the cold launch
 #   CAPTURE_NAME        - capture file name without .txt, for example wire-cold_uriScheme
 # Optional env:
+#   COLD_URL            - URL that starts the cold launch through LaunchServices
+#   COLD_LAUNCH_ARGS    - launch arguments for `simctl launch` when COLD_URL is unset,
+#                         for example "-testAttributionLevel NONE -testDeepLinkURL <url>"
 #   DERIVED_DATA_DIR   - build-for-testing output (default ./DerivedData)
 #   SIM_NAME           - simulator device name (default "iPhone 16 Plus")
 #   SIM_UDID           - select this device instead of matching SIM_NAME
@@ -29,7 +34,6 @@
 set -euo pipefail
 
 : "${COLD_EXPECT_RUNTIME:?COLD_EXPECT_RUNTIME is required, for example iOS-18-5}"
-: "${COLD_URL:?COLD_URL is required}"
 : "${CAPTURE_NAME:?CAPTURE_NAME is required, for example wire-cold_uriScheme}"
 DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-./DerivedData}"
 SIM_NAME="${SIM_NAME:-iPhone 16 Plus}"
@@ -39,6 +43,8 @@ OUTPUT_DIR="${OUTPUT_DIR:-.}"
 SETTLE_S="${SETTLE_S:-10}"
 SETTLE_MAX_S="${SETTLE_MAX_S:-120}"
 OPENURL_MAX_S="${OPENURL_MAX_S:-120}"
+COLD_URL="${COLD_URL:-}"
+COLD_LAUNCH_ARGS="${COLD_LAUNCH_ARGS:-}"
 
 # The consent SpringBoard otherwise asks for on the first `simctl openurl` of the scheme.
 APPROVAL_DOMAIN="com.apple.launchservices.schemeapproval"
@@ -67,11 +73,13 @@ echo "RUNTIME=${selection#* }"
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b >/dev/null
 
-# 3. Seed consent. It survives an uninstall, so once per device is enough.
-xcrun simctl spawn "$udid" defaults write "$APPROVAL_DOMAIN" "$APPROVAL_KEY" -string "$BUNDLE_ID"
-approval=$(xcrun simctl spawn "$udid" defaults read "$APPROVAL_DOMAIN" "$APPROVAL_KEY" 2>/dev/null) || approval=""
-[ "$approval" = "$BUNDLE_ID" ] || fail "consent key did not read back"
-echo "consent key: set"
+# 3. Seed consent for a scheme URL. It survives an uninstall, so once per device is enough.
+if [ -n "$COLD_URL" ] && [[ ! $COLD_URL =~ ^https?: ]]; then
+    xcrun simctl spawn "$udid" defaults write "$APPROVAL_DOMAIN" "$APPROVAL_KEY" -string "$BUNDLE_ID"
+    approval=$(xcrun simctl spawn "$udid" defaults read "$APPROVAL_DOMAIN" "$APPROVAL_KEY" 2>/dev/null) || approval=""
+    [ "$approval" = "$BUNDLE_ID" ] || fail "consent key did not read back"
+    echo "consent key: set"
+fi
 
 # 4. Fresh install of the single built TestBed.
 shopt -s nullglob
@@ -115,7 +123,7 @@ grep -qE '\[BranchLog\] Got https?://[^ ]+/v3/events/open Request:' "$(log_path)
     || fail "the first launch sent no /v3/events/open"
 echo "installed: first launch sent /v3/events/open"
 
-# 6. End the process, so the URL starts a new one.
+# 6. End the process, so the cold launch starts a new one.
 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
 waited=0
 while [ -n "$(app_pid)" ]; do
@@ -126,10 +134,11 @@ done
 echo "process ended"
 if stale=$(log_path); then rm -f "$stale"; fi
 
-# 7. Deliver, retrying while LaunchServices is still settling after boot.
+# 7. Start the cold launch: open the URL, retrying while LaunchServices is still
+# settling after boot, or launch with the arguments.
 attempt=0
 start=$SECONDS
-while :; do
+while [ -n "$COLD_URL" ]; do
     attempt=$((attempt + 1))
     rc=0
     output=$(xcrun simctl openurl "$udid" "$COLD_URL" 2>&1) || rc=$?
@@ -143,22 +152,27 @@ while :; do
     [ $((SECONDS - start + 10)) -le "$OPENURL_MAX_S" ] || fail "openurl still returned Code=115 after ${OPENURL_MAX_S}s"
     sleep 10
 done
+if [ -z "$COLD_URL" ]; then
+    # Word splitting is intended: COLD_LAUNCH_ARGS is a list of arguments.
+    # shellcheck disable=SC2086
+    xcrun simctl launch "$udid" "$BUNDLE_ID" $COLD_LAUNCH_ARGS >/dev/null
+fi
 
-# 8. The URL must have started the TestBed; wait for the launch to settle and copy it.
+# 8. The TestBed must be running; wait for the launch to settle and copy it.
 waited=0
 until [[ $(app_pid) =~ ^[0-9]+$ ]]; do
-    [ "$waited" -lt 30 ] || fail "TestBed did not launch from the URL"
+    [ "$waited" -lt 30 ] || fail "TestBed did not launch"
     sleep 1
     waited=$((waited + 1))
 done
-echo "launched from the URL"
+if [ -n "$COLD_URL" ]; then echo "launched from the URL"; else echo "launched with arguments: ${COLD_LAUNCH_ARGS:-none}"; fi
 wait_settled
 mkdir -p "$OUTPUT_DIR"
 capture="$OUTPUT_DIR/$CAPTURE_NAME.txt"
 cp "$(log_path)" "$capture"
 
 # 9. The scene delegate logs one openURL marker when a scheme URL arrives in its connection options.
-if [[ ! $COLD_URL =~ ^https?: ]]; then
+if [ -n "$COLD_URL" ] && [[ ! $COLD_URL =~ ^https?: ]]; then
     markers=$(grep -c '\[TestBedLifecycle\] openURL' "$capture" || true)
     echo "openURL markers: $markers"
     [ "$markers" -eq 1 ] || fail "expected one openURL marker in the cold launch, found $markers"

@@ -318,6 +318,113 @@ class ColdUriSchemeWiringTests(unittest.TestCase):
         self.assertIn("$c2_text", self._step(workflow, "Write run summary"))
 
 
+class OrganicOpenContractTests(unittest.TestCase):
+    """organic_open: a relaunch with no link sends a /v3/deeplink with no URL, then an open with no link."""
+
+    def test_the_relaunch_capture_passes(self):
+        # The TestBed relaunched with simctl launch on a simulator that already had it installed.
+        self.assertEqual(_validate("organic_open.txt", "organic_open"), [])
+
+    def test_an_open_carrying_link_data_fails(self):
+        # The regression organic_open exists to catch: a link credited to a launch it did not drive.
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "organic_open.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/events/open":
+                entry["request"]["link_data"] = {"~referring_link": "https://bnctestbed.app.link/7HTLJ2jXi3b"}
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("organic_open"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("No '/v3/events/open' request may carry 'link_data'", errors[0])
+
+    def test_a_deeplink_carrying_a_url_fails(self):
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "organic_open.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/deeplink":
+                entry["request"]["universal_link_url"] = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("organic_open"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("No '/v3/deeplink' request may carry 'universal_link_url'", errors[0])
+
+    def test_a_deeplink_carrying_ios_app_link_url_fails(self):
+        # The SDK sets ios_app_link_url whenever a URL reaches the /v3/deeplink.
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "organic_open.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/deeplink":
+                entry["request"]["ios_app_link_url"] = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("organic_open"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("No '/v3/deeplink' request may carry 'ios_app_link_url'", errors[0])
+
+    def test_the_install_run_fails(self):
+        # A first launch has no token yet; organic_open is an open on an installed app.
+        errors = _validate("install.txt", "organic_open")
+        self.assertIn(
+            "Expected 1 of the '/v3/events/open' request(s) to carry 'randomized_bundle_token', "
+            "but 0 of 1 did.",
+            errors,
+        )
+
+    def test_a_missing_deeplink_fails(self):
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "organic_open.txt"))
+        entries = [e for e in entries if e["uri"] != "/v3/deeplink"]
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("organic_open"))
+        self.assertIn("Expected 1 '/v3/deeplink' request(s), captured 0.", errors)
+
+
+class NegativeScenarioWiringTests(unittest.TestCase):
+    """organic_open and attribution_none protect nothing unless the workflow drives them."""
+
+    def _read(self, *parts):
+        with open(os.path.join(REPO_ROOT, *parts)) as f:
+            return f.read()
+
+    def _step(self, workflow, name):
+        return workflow.split(f"- name: {name}\n", 1)[-1].split("\n      - name: ", 1)[0]
+
+    def test_the_workflow_captures_and_validates_organic_open(self):
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        capture = self._step(workflow, "Capture organic_open")
+        self.assertIn("./scripts/run_cold_launch.sh", capture)
+        self.assertIn("CAPTURE_NAME: wire-organic_open", capture)
+        # No URL and no arguments: a launch with no link.
+        self.assertNotIn("COLD_URL", capture)
+        self.assertNotIn("COLD_LAUNCH_ARGS", capture)
+        step = self._step(workflow, "Validate organic_open")
+        self.assertIn('validate_l1_logs.py "$OUTPUT_DIR/wire-organic_open.txt" --scenario organic_open', step)
+        self.assertIn("steps.n1capture.outcome", step)
+        self.assertIn("if: steps.n1.outcome == 'failure'", workflow)
+
+    def test_the_workflow_captures_and_validates_attribution_none(self):
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        capture = self._step(workflow, "Capture attribution_none")
+        self.assertIn("./scripts/run_cold_launch.sh", capture)
+        self.assertIn("CAPTURE_NAME: wire-attribution_none", capture)
+        self.assertIn("COLD_LAUNCH_ARGS: -testAttributionLevel NONE -testDeepLinkURL https://", capture)
+        step = self._step(workflow, "Validate attribution_none")
+        self.assertIn(
+            'validate_l1_logs.py "$OUTPUT_DIR/wire-attribution_none.txt" --scenario attribution_none', step
+        )
+        self.assertIn("steps.n3capture.outcome", step)
+        self.assertIn("if: steps.n3.outcome == 'failure'", workflow)
+        summary = self._step(workflow, "Write run summary")
+        self.assertIn("$n1_text, $n3_text", summary)
+
+    def test_the_testbed_sets_the_level_before_the_launch_call(self):
+        app_delegate = self._read("Branch-TestBed", "Branch-TestBed", "AppDelegate.m")
+        launch = app_delegate.split("didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {", 1)[1]
+        launch = launch.split("\n}\n", 1)[0]
+        # In didFinishLaunching, so it runs before the scene delegate's launch call.
+        self.assertIn("[self applyTestAttributionLevel];", launch)
+        hook = app_delegate.split("- (void)applyTestAttributionLevel {", 1)[1].split("\n}\n", 1)[0]
+        # The SDK compares the level by pointer, so the hook must pass the SDK's constant,
+        # and no session reset, so it queues no open of its own.
+        self.assertIn("BranchAttributionLevelNone: BranchAttributionLevelNone", hook)
+        self.assertIn("setConsumerProtectionAttributionLevel:level resetSession:NO", hook)
+
+
 def _fixture_bytes(name):
     with open(os.path.join(FIXTURE_DIR, name), "rb") as f:
         return f.read()

@@ -75,6 +75,22 @@ python3 scripts/validate_l1_logs.py /tmp/c2/wire-cold_uriScheme.txt \
   --scenario cold_uriScheme --url 'branchtest://open?l1_scenario=cold_uriScheme'
 ```
 
+```bash
+# organic_open: the same cold launch with no URL and no link (simctl launch).
+# Expect one /v3/deeplink with no URL, then one open carrying no link_data.
+COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-organic_open OUTPUT_DIR=/tmp/n1 \
+  ./scripts/run_cold_launch.sh
+python3 scripts/validate_l1_logs.py /tmp/n1/wire-organic_open.txt --scenario organic_open
+
+# attribution_none: the same cold launch at consumer-protection level NONE, with
+# a link. -testAttributionLevel sets the level before the launch call. Expect
+# one /v3/deeplink and no open.
+COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-attribution_none OUTPUT_DIR=/tmp/n3 \
+COLD_LAUNCH_ARGS='-testAttributionLevel NONE -testDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b' \
+  ./scripts/run_cold_launch.sh
+python3 scripts/validate_l1_logs.py /tmp/n3/wire-attribution_none.txt --scenario attribution_none
+```
+
 The TestBed makes one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`
 in `SceneDelegate`'s `scene:willConnectToSession:options:`, with or without a link.
 A second launch call from the app delegate sent a `/v3/deeplink` with no URL and
