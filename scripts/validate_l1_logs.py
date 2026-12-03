@@ -186,6 +186,32 @@ REQUIRED_PER_ENDPOINT = {
 ATTRIBUTION_LEVEL_FULL = "FULL"
 ATTRIBUTION_LEVEL_NONE = "NONE"
 
+# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
+# -addOpenTokensToJSON:, -addTimestampsToJSON:, the device block in
+# -updateDeviceInfoToMutableDictionary:, -addPartnerParametersToJSON: and
+# -addODMInfoToJSON:. Read from the iOS code, not copied from the Android list:
+# iOS does not gate `identity`, which Android does.
+NONE_DEEPLINK_ABSENT = (
+    "randomized_device_token",
+    "randomized_bundle_token",
+    "first_install_time",
+    "latest_install_time",
+    "lastest_update_time",
+    "previous_update_time",
+    "update",
+    "hardware_id",
+    "hardware_id_type",
+    "is_hardware_id_real",
+    "ios_vendor_id",
+    "anon_id",
+    "local_ip",
+    "opted_in_status",
+    "first_opt_in",
+    "partner_data",
+    "odm_info",
+    "odm_first_open_timestamp",
+)
+
 # What the wire must look like after a scenario ran. All endpoint names live
 # here rather than in the checks, so the same checks serve Android's `/v1/*`
 # capture and this line's `/v3/*` one.
@@ -215,28 +241,6 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 # `hot_uriScheme`, `organic_open` and `attribution_none` are test-plan
 # scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
-# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
-# -addOpenTokensToJSON:, -addTimestampsToJSON: and the device block in
-# -updateDeviceInfoToMutableDictionary:. Read from the iOS code, not copied from
-# the Android list: iOS does not gate `identity`, which Android does.
-NONE_DEEPLINK_ABSENT = (
-    "randomized_device_token",
-    "randomized_bundle_token",
-    "first_install_time",
-    "latest_install_time",
-    "lastest_update_time",
-    "previous_update_time",
-    "update",
-    "hardware_id",
-    "hardware_id_type",
-    "is_hardware_id_real",
-    "ios_vendor_id",
-    "anon_id",
-    "local_ip",
-    "opted_in_status",
-    "first_opt_in",
-)
-
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
     # `randomizedBundleToken` persists and `Branch.m:2226` decides install

@@ -426,6 +426,13 @@ class AttributionNoneContractTests(unittest.TestCase):
                     errors, [f"No '/v3/deeplink' request may carry '{field}', but 1 of 1 did."]
                 )
 
+    def test_partner_data_and_the_odm_fields_are_gated(self):
+        # -addPartnerParametersToJSON: returns early at NONE, and -addODMInfoToJSON:
+        # adds the ODM fields only at FULL. Partner parameters carry hashed email and phone.
+        for field in ("partner_data", "odm_info", "odm_first_open_timestamp"):
+            with self.subTest(field=field):
+                self.assertIn(field, v.NONE_DEEPLINK_ABSENT)
+
     def test_a_deeplink_without_tracking_disabled_fails(self):
         entries = v.parse_branch_logs(_fixture("attribution_none.txt"))
         entries[0]["request"].pop("tracking_disabled")
