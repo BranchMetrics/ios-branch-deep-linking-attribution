@@ -42,7 +42,6 @@
 #import "BranchLogger.h"
 // Not used by Branch singleton public API
 //#import "BranchEvent.h"
-//#import "BranchScene.h"
 //#import "BranchPluginSupport.h"
 //#import "BranchQRCode.h"
 //#import "BNCConfig.h"
@@ -441,8 +440,9 @@ extern NSString * __nonnull const BNCSpotlightFeature;
 
  When called with a non-nil URL, any pending (not yet executing) nil-URL deep link requests are
  cancelled so that only one callback fires per app open.
- A non-nil callback receives this call's result only. A nil callback delivers the result to the
- callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ A non-nil callback receives this call's result only. A nil callback delivers the result, with a nil
+ scene, to the callback of the most recently registered scene that has one, or to the callback
+ registered with `requestDeepLinkDataWithLaunchOptions:callback:` when no scene has one.
  */
 - (void)requestDeepLinkData:(nullable NSString *)branchLink callback:(nullable callbackWithParams)callback
     NS_SWIFT_NAME(requestDeepLinkData(branchLink:callback:))
@@ -456,9 +456,12 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Convenience overload for `application:didFinishLaunchingWithOptions:`.
 
  Extracts the Branch URL from `launchOptions` and calls `requestDeepLinkData:callback:` with it.
- The callback is stored and invoked for this launch, for every later deep link result and for every
- app foreground in the process, whichever entry point delivers the link. A later call replaces it;
- nil clears it.
+ The callback is stored and invoked for this launch and for every later deep link result in the
+ process, whichever entry point delivers the link. Opens, including the open sent on foreground, do
+ not invoke it. A later call replaces it; nil clears it.
+ Note: Call either this method or `requestDeepLinkDataWithSceneOptions:scene:callback:`, not both. Use this
+ one in an app without a `UIWindowSceneDelegate`, including a SwiftUI app that does not add one, and on
+ tvOS.
  */
 - (void)requestDeepLinkDataWithLaunchOptions:(nullable NSDictionary *)options
                                     callback:(nullable callbackWithParams)callback
@@ -471,7 +474,9 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Runs the same URL preprocessing as the legacy deep link handler (referring-URL query parameters,
  the URL skiplist, allowed-scheme filtering and `link_click_id` extraction) and then calls
  `requestDeepLinkData:callback:` with the URL.
- Delivers the result to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ Delivers the result, with a nil scene, to the callback of the most recently registered scene that
+ has one, or to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when
+ no scene has one.
  @param url The URL from `application:openURL:options:`
  */
 - (void)requestDeepLinkDataWithURL:(nullable NSURL *)url
@@ -497,7 +502,9 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Extracts the webpage URL from the user activity and calls `requestDeepLinkData:callback:` with it.
  A Spotlight activity whose identifier is itself a Branch link resolves that link; a Spotlight
  activity with a non-Branch identifier is recorded and resolves without a URL of its own.
- Delivers the result to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ Delivers the result, with a nil scene, to the callback of the most recently registered scene that
+ has one, or to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when
+ no scene has one.
  @param userActivity The NSUserActivity from `application:continueUserActivity:restorationHandler:`.
  */
 - (void)requestDeepLinkDataWithUserActivity:(nullable NSUserActivity *)userActivity
@@ -507,7 +514,9 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Convenience method for `application:didReceiveRemoteNotification:fetchCompletionHandler:` to handle push notification deep links.
 
  Extracts the Branch link from the notification payload and calls `requestDeepLinkData:callback:` with it.
- Delivers the result to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ Delivers the result, with a nil scene, to the callback of the most recently registered scene that
+ has one, or to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when
+ no scene has one.
  @param userInfo The notification payload from `application:didReceiveRemoteNotification:fetchCompletionHandler:`.
  */
 - (void)requestDeepLinkDataWithUserInfo:(nullable NSDictionary *)userInfo
@@ -527,14 +536,25 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Branch link resolves that link; a Spotlight activity with a non-Branch identifier is recorded and
  resolves without a URL of its own. Pass nil for `connectionOptions` or an empty options object for
  cold starts with no incoming link.
- The callback is stored the same way as in `requestDeepLinkDataWithLaunchOptions:callback:`.
-
- Available on iOS 13.0+ and macCatalyst 13.1+.
+ The callback is stored for `scene` and receives every later deep link result for that scene: the
+ result of this call, and of `requestDeepLinkDataWithScene:openURLContexts:` and
+ `requestDeepLinkDataWithScene:continueUserActivity:` called with the same scene. Each scene keeps its
+ own callback, so calling this from several windows does not replace the callback of another window.
+ A scene's callback is removed when the scene disconnects; passing nil removes it immediately.
+ The callback of the most recently registered scene that still has one also receives deep link
+ results that have no scene callback, such as a link from an AppDelegate entry point or from a scene
+ that is no longer connected. When no scene has a callback, those results go to the callback
+ registered with `requestDeepLinkDataWithLaunchOptions:callback:`. The callback's `scene` argument
+ is the connected scene whose link produced the result when the callback belongs to that scene, and
+ nil for results that have no scene callback. Opens, including the open sent on foreground, do not
+ invoke any callback.
+ 
+ Note: Call either this method or `requestDeepLinkDataWithLaunchOptions:callback:`, not both. Use this one
+ in an app with a `UIWindowSceneDelegate`.
  */
 - (void)requestDeepLinkDataWithSceneOptions:(nullable UISceneConnectionOptions *)connectionOptions
                                       scene:(UIScene *)scene
-                                   callback:(nullable callbackWithParams)callback
-    API_AVAILABLE(ios(13.0), macCatalyst(13.1))
+                                   callback:(nullable callbackWithParamsAndScene)callback
     NS_SWIFT_NAME(requestDeepLinkData(sceneOptions:scene:callback:))
     NS_SWIFT_ASYNC_NAME(requestDeepLinkData(sceneOptions:scene:));
 #endif
@@ -543,15 +563,18 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Convenience method for SceneDelegate's `scene:openURLContexts:` to handle custom URI schemes.
 
  Extracts the first URL from URLContexts and calls `requestDeepLinkData:callback:` with it.
- Delivers the result to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ Delivers the result, with `scene`, to the callback registered for `scene` with
+ `requestDeepLinkDataWithSceneOptions:scene:callback:`. When `scene` has no callback, delivers it
+ with a nil scene to the callback of the most recently registered scene that has one, or to the
+ callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when no scene has one.
+ Available on iOS and tvOS. On tvOS no scene callback can be registered, so the result goes to the
+ callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
 
- Available on iOS 13.0+.
  @param scene The UIScene from `scene:openURLContexts:`.
  @param urlContexts The URL contexts from `scene:openURLContexts:`.
  */
 - (void)requestDeepLinkDataWithScene:(UIScene *)scene
                       openURLContexts:(NSSet<UIOpenURLContext *> *)urlContexts
-    API_AVAILABLE(ios(13.0))
     NS_SWIFT_NAME(requestDeepLinkData(scene:openURLContexts:));
 
 /**
@@ -560,15 +583,18 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Extracts the webpage URL from the user activity and calls `requestDeepLinkData:callback:` with it.
  A Spotlight activity whose identifier is itself a Branch link resolves that link; a Spotlight
  activity with a non-Branch identifier is recorded and resolves without a URL of its own.
- Delivers the result to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ Delivers the result, with `scene`, to the callback registered for `scene` with
+ `requestDeepLinkDataWithSceneOptions:scene:callback:`. When `scene` has no callback, delivers it
+ with a nil scene to the callback of the most recently registered scene that has one, or to the
+ callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when no scene has one.
+ Available on iOS and tvOS. On tvOS no scene callback can be registered, so the result goes to the
+ callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
 
- Available on iOS 13.0+.
  @param scene The UIScene from `scene:continueUserActivity:`.
  @param userActivity The NSUserActivity from `scene:continueUserActivity:`.
  */
 - (void)requestDeepLinkDataWithScene:(UIScene *)scene
                 continueUserActivity:(NSUserActivity *)userActivity
-    API_AVAILABLE(ios(13.0))
     NS_SWIFT_NAME(requestDeepLinkData(scene:userActivity:));
 
 #pragma mark - Attribution Methods

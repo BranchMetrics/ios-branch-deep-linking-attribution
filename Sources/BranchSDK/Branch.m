@@ -173,7 +173,8 @@ void ForceCategoriesToLoad(void) {
 // -applicationDidEnterBackground; it does not gate ordering.
 @property (nonatomic, assign) BOOL openSentThisForegroundPeriod;
 
-// Set by -applicationWillResignActive; consumed by the next -applicationDidBecomeActive.
+// Set by -applicationWillResignActive; consumed by the next -applicationDidBecomeActive or by a link
+// the system delivers before it.
 @property (nonatomic, assign) BOOL resignedSinceActivation;
 
 // Set when an open was requested while attribution was NONE; sent when attribution leaves NONE.
@@ -185,13 +186,16 @@ void ForceCategoriesToLoad(void) {
 @property (nonatomic, copy, nullable) void (^cachedInitBlock)(void);
 @property (nonatomic, copy, readwrite) NSString *cachedURLString;
 
-@property (nonatomic, copy, nullable) callbackWithParams deepLinkHandler;
+@property (nonatomic, copy, nullable) callbackWithParamsAndScene deepLinkHandler;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, callbackWithParamsAndScene> *sceneDeepLinkHandlers;
+// Keys of sceneDeepLinkHandlers, oldest registration first.
+@property (nonatomic, strong) NSMutableArray<NSString *> *sceneDeepLinkHandlerOrder;
 
 // Private method used internally
 - (void)clearLinkIdentifiers;
 - (void)requestDeepLinkData:(nullable NSString *)branchLink;
+- (void)requestDeepLinkData:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier;
 - (void)enqueueUnattributedOpen;
-- (void)enqueueUnattributedOpenCallingHandler:(BOOL)callHandler;
 - (void)enqueueAttributedOpenWithResponseData:(NSDictionary *)responseData;
 - (BOOL)shouldSendAutomaticUnattributedOpen;
 - (void)sendAutomaticUnattributedOpen;
@@ -525,6 +529,8 @@ static NSString *bnc_branchKey = nil;
     _networkCount = 0;
     _automaticOpenEvents = YES;
     _deepLinkControllers = [[NSMutableDictionary alloc] init];
+    _sceneDeepLinkHandlers = [[NSMutableDictionary alloc] init];
+    _sceneDeepLinkHandlerOrder = [[NSMutableArray alloc] init];
     _allowedSchemeList = [[NSMutableArray alloc] init];
     _serverAPI = [BNCServerAPI sharedInstance];
 
@@ -555,6 +561,14 @@ static NSString *bnc_branchKey = nil;
         selector:@selector(applicationDidBecomeActive)
         name:UIApplicationDidBecomeActiveNotification
         object:nil];
+
+    #if !TARGET_OS_TV
+    [notificationCenter
+        addObserver:self
+        selector:@selector(sceneDidDisconnect:)
+        name:UISceneDidDisconnectNotification
+        object:nil];
+    #endif
 
     // queue up async data loading
     [self loadApplicationData];
@@ -889,7 +903,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
     // that the legacy handlers and the requestDeepLinkData* convenience methods each enqueue exactly
     // one request. A skiplisted URL is never sent to Branch.
     if (!filtered) {
-        [self requestDeepLinkData:url.absoluteString];
+        [self requestDeepLinkDataForDeliveredLink:url.absoluteString sceneIdentifier:sceneIdentifier];
     }
 
     return handled;
@@ -1036,7 +1050,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
     // non-Branch Spotlight identifier, which enqueues a deferred data lookup rather than resolving
     // a link.
     if (!filtered) {
-        [self requestDeepLinkData:[self deepLinkURLStringForUserActivity:userActivity]];
+        [self requestDeepLinkDataForDeliveredLink:[self deepLinkURLStringForUserActivity:userActivity] sceneIdentifier:sceneIdentifier];
     }
 
     return handled;
@@ -1642,10 +1656,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
 
     // An activation after a resign re-arms the open for this foreground period.
     // This covers dismissing the App Tracking Transparency prompt, whose second open carries the new opted_in_status.
-    if (self.resignedSinceActivation) {
-        self.resignedSinceActivation = NO;
-        self.openSentThisForegroundPeriod = NO;
-    }
+    [self rearmForegroundPeriodIfResigned];
 
     if (!self.automaticOpenEvents) {
         [[BranchLogger shared] logVerbose:@"applicationDidBecomeActive: automatic open tracking is disabled, skipping" error:nil];
@@ -1667,7 +1678,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
         [[BranchLogger shared] logVerbose:[NSString stringWithFormat:@"applicationDidBecomeActive installOrOpenInQueue %d shouldSend %d", installOrOpenInQueue, shouldSend] error:nil];
 
         if (shouldSend) {
-            [self enqueueUnattributedOpenCallingHandler:YES];
+            [self enqueueUnattributedOpen];
         }
     });
 }
@@ -1753,7 +1764,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
 
     dispatch_async(self.isolationQueue, ^(){
         if (![self shouldSendDeferredForegroundOpen]) return;
-        [self enqueueUnattributedOpenCallingHandler:YES];
+        [self enqueueUnattributedOpen];
     });
 }
 
@@ -1823,6 +1834,17 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
 - (void)setOpenSentThisForegroundPeriod:(BOOL)openSentThisForegroundPeriod {
     @synchronized (self) {
         _openSentThisForegroundPeriod = openSentThisForegroundPeriod;
+    }
+}
+
+// Starts a new foreground period when the app has resigned since its last activation: clears
+// resignedSinceActivation and re-arms the automatic open.
+- (void)rearmForegroundPeriodIfResigned {
+    @synchronized (self) {
+        if (_resignedSinceActivation) {
+            _resignedSinceActivation = NO;
+            _openSentThisForegroundPeriod = NO;
+        }
     }
 }
 
@@ -2076,26 +2098,146 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 
 #pragma mark - Branch Core Deep Linking Method
 
-// Returns the handler registered by the launch-time requestDeepLinkData APIs.
-- (callbackWithParams)storedDeepLinkHandler {
-    @synchronized (self) {
-        return self.deepLinkHandler;
-    }
-}
-
-// Registers the handler invoked for deep link results that carry no callback of their own.
-- (void)setStoredDeepLinkHandler:(callbackWithParams)handler {
+// Registers the launch options handler, which receives deep link results that have no callback of
+// their own while no scene handler is registered.
+- (void)setStoredDeepLinkHandler:(callbackWithParamsAndScene)handler {
     @synchronized (self) {
         self.deepLinkHandler = handler;
     }
 }
+
+// Returns the handler for deep link results that have no scene handler: the handler of the most
+// recently registered scene that is still registered, or the launch options handler when no scene
+// handler is registered.
+- (callbackWithParamsAndScene)fallbackDeepLinkHandler {
+    @synchronized (self) {
+        for (NSString *sceneIdentifier in self.sceneDeepLinkHandlerOrder.reverseObjectEnumerator) {
+            callbackWithParamsAndScene handler = self.sceneDeepLinkHandlers[sceneIdentifier];
+            if (handler) {
+                return handler;
+            }
+        }
+        return self.deepLinkHandler;
+    }
+}
+
+// Returns the handler registered for sceneIdentifier, or nil when the scene has none.
+- (callbackWithParamsAndScene)sceneDeepLinkHandlerForSceneIdentifier:(NSString *)sceneIdentifier {
+    if (!sceneIdentifier.length) return nil;
+    @synchronized (self) {
+        return self.sceneDeepLinkHandlers[sceneIdentifier];
+    }
+}
+
+// Registers handler for the scene with persistent identifier sceneIdentifier as the most recently
+// registered scene handler. A nil handler removes the scene's registration. When sceneIdentifier is
+// empty, handler replaces the launch options handler.
+- (void)setSceneDeepLinkHandler:(callbackWithParamsAndScene)handler forSceneIdentifier:(NSString *)sceneIdentifier {
+    @synchronized (self) {
+        if (!sceneIdentifier.length) {
+            self.deepLinkHandler = handler;
+            return;
+        }
+
+        [self.sceneDeepLinkHandlerOrder removeObject:sceneIdentifier];
+        if (handler) {
+            self.sceneDeepLinkHandlers[sceneIdentifier] = [handler copy];
+            [self.sceneDeepLinkHandlerOrder addObject:sceneIdentifier];
+        } else {
+            [self.sceneDeepLinkHandlers removeObjectForKey:sceneIdentifier];
+        }
+    }
+}
+
+#if !TARGET_OS_TV
+// Removes the handler registered for the scene in notification.object.
+- (void)sceneDidDisconnect:(NSNotification *)notification {
+    if (![notification.object isKindOfClass:[UIScene class]]) return;
+    NSString *sceneIdentifier = ((UIScene *)notification.object).session.persistentIdentifier;
+    if (!sceneIdentifier.length) return;
+
+    [self setSceneDeepLinkHandler:nil forSceneIdentifier:sceneIdentifier];
+}
+#endif
+
+// Returns a handler that calls callback without the scene, or nil when callback is nil.
+- (callbackWithParamsAndScene)sceneHandlerForCallback:(callbackWithParams)callback {
+    if (!callback) return nil;
+    return ^(NSDictionary *params, NSError *error, UIScene *scene) {
+        callback(params, error);
+    };
+}
+
+// Returns the connected scene whose session has the persistent identifier sceneIdentifier, or nil.
+// Call on the main thread.
+- (UIScene *)connectedSceneForIdentifier:(NSString *)sceneIdentifier {
+    if (!sceneIdentifier.length) return nil;
+
+    Class UIApplicationClass = NSClassFromString(@"UIApplication");
+    UIApplication *application = self.application ?: [UIApplicationClass sharedApplication];
+    for (UIScene *scene in application.connectedScenes) {
+        if ([sceneIdentifier isEqualToString:scene.session.persistentIdentifier]) {
+            return scene;
+        }
+    }
+    return nil;
+}
+
+// Delivers a deep link result to callback. When callback is nil, delivers it to the handler registered
+// for sceneIdentifier together with the connected scene identified by sceneIdentifier, or, when that
+// scene has no handler, to the fallback deep link handler with a nil scene. Call on the main thread.
+- (void)deliverDeepLinkParams:(NSDictionary *)params
+                        error:(NSError *)error
+                     callback:(callbackWithParams)callback
+              sceneIdentifier:(NSString *)sceneIdentifier {
+    if (callback) {
+        callback(params, error);
+        return;
+    }
+
+    callbackWithParamsAndScene sceneHandler = [self sceneDeepLinkHandlerForSceneIdentifier:sceneIdentifier];
+    if (sceneHandler) {
+        sceneHandler(params, error, [self connectedSceneForIdentifier:sceneIdentifier]);
+        return;
+    }
+
+    callbackWithParamsAndScene fallbackHandler = [self fallbackDeepLinkHandler];
+    if (fallbackHandler) {
+        fallbackHandler(params, error, nil);
+    }
+}
+
 // Calls requestDeepLinkData:callback: with no callback.
-// Resolves branchLink with no callback of its own; the result goes to the stored deep link handler.
+// Resolves branchLink with no callback of its own; the result goes to the fallback deep link handler.
 - (void)requestDeepLinkData:(nullable NSString *)branchLink {
-    [self requestDeepLinkData:branchLink callback:nil];
+    [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:nil];
 }
 
 - (void) requestDeepLinkData:(NSString *)branchLink callback:(nullable callbackWithParams)callback {
+    [self requestDeepLinkData:branchLink callback:callback sceneIdentifier:nil];
+}
+
+// Resolves branchLink with no callback of its own. The result goes to the handler registered for
+// sceneIdentifier, or to the fallback deep link handler when that scene has none.
+- (void)requestDeepLinkData:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier {
+    [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:sceneIdentifier];
+}
+
+// Resolves branchLink, a link the system delivered to the app, with no callback of its own. A
+// non-empty branchLink first starts a new foreground period if the app has resigned since its last
+// activation.
+- (void)requestDeepLinkDataForDeliveredLink:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier {
+    if (branchLink.length > 0) {
+        [self rearmForegroundPeriodIfResigned];
+    }
+    [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:sceneIdentifier];
+}
+
+// Resolves branchLink. callback receives the result; when it is nil, the handler registered for
+// sceneIdentifier does, or the fallback deep link handler when that scene has none.
+- (void)requestDeepLinkData:(NSString *)branchLink
+                   callback:(nullable callbackWithParams)callback
+            sceneIdentifier:(nullable NSString *)sceneIdentifier {
     [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"requestDeepLinkData called with branchLink: %@", branchLink] error:nil];
 
     // Same question handleDeepLink: asks, asked before anything is cancelled or enqueued: a URL
@@ -2128,10 +2270,10 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
         // an error or -getLatestReferringParams, which still reports the last link that did
         // resolve.
         dispatch_async(dispatch_get_main_queue(), ^ {
-            callbackWithParams handler = callback ?: [self storedDeepLinkHandler];
-            if (handler) {
-                handler(@{ BRANCH_RESPONSE_KEY_CLICKED_BRANCH_LINK : @0 }, nil);
-            }
+            [self deliverDeepLinkParams:@{ BRANCH_RESPONSE_KEY_CLICKED_BRANCH_LINK : @0 }
+                                  error:nil
+                               callback:callback
+                        sceneIdentifier:sceneIdentifier];
         });
         return;
     }
@@ -2144,19 +2286,14 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     callbackWithStatus deepLinkCallback = ^(BOOL success, NSError *error) {
         // callback on main, this is generally what the client expects and maintains our previous behavior
         dispatch_async(dispatch_get_main_queue(), ^ {
-            callbackWithParams handler = callback ?: [self storedDeepLinkHandler];
             if (error) {
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"requestDeepLinkData failed with error: %@", error] error:error];
-                if (handler) {
-                    handler(@{}, error);
-                }
+                [self deliverDeepLinkParams:@{} error:error callback:callback sceneIdentifier:sceneIdentifier];
             } else {
                 // Get the session params (which should have the deeplink data)
                 NSDictionary *params = [self getLatestReferringParams];
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"requestDeepLinkData completed with params: %@", params] error:nil];
-                if (handler) {
-                    handler(params ?: @{}, nil);
-                }
+                [self deliverDeepLinkParams:params ?: @{} error:nil callback:callback sceneIdentifier:sceneIdentifier];
             }
         });
     };
@@ -2177,8 +2314,14 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
                                     callback:(nullable callbackWithParams)callback {
     [[BranchLogger shared] logDebug:@"requestDeepLinkDataWithLaunchOptions called" error:nil];
 
-    [self setStoredDeepLinkHandler:callback];
+    [self setStoredDeepLinkHandler:[self sceneHandlerForCallback:callback]];
+    [self requestDeepLinkDataForLaunchOptions:options];
+}
 
+// Enqueues the launch-time request for options: the push notification link when there is one, a
+// nil-URL request when there is no link at all. Enqueues nothing when a URL scheme or Universal Link
+// is present, since that link arrives through its own call.
+- (void)requestDeepLinkDataForLaunchOptions:(NSDictionary *)options {
     NSString *pushURL = nil;
 #if !TARGET_OS_TV
     id branchUrlFromPush = [options objectForKey:UIApplicationLaunchOptionsRemoteNotificationKey][BRANCH_PUSH_NOTIFICATION_PAYLOAD_KEY];
@@ -2215,7 +2358,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     // The URL matched the skiplist. Preferences are recorded, but the URL itself is never sent.
     if (filtered) return;
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:nil];
 }
 
 // Called from the older application:openURL:sourceApplication:annotation:
@@ -2245,7 +2388,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     // than resolving a link.
     NSString *urlStr = [self deepLinkURLStringForUserActivity:userActivity];
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:nil];
 }
 
 // Called from application:didReceiveRemoteNotification:fetchCompletionHandler:
@@ -2264,7 +2407,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
         if (filtered) return;
     }
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:nil];
 }
 
 #pragma mark - Branch SceneDelegate Deep Linking Convenience Methods
@@ -2273,51 +2416,23 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 // Called from scene:willConnectToSession:options:
 - (void)requestDeepLinkDataWithSceneOptions:(nullable UISceneConnectionOptions *)connectionOptions
                                       scene:(UIScene *)scene
-                                   callback:(nullable callbackWithParams)callback
-    API_AVAILABLE(ios(13.0), macCatalyst(13.1)) {
+                                   callback:(nullable callbackWithParamsAndScene)callback {
     [[BranchLogger shared] logDebug:@"requestDeepLinkDataWithSceneOptions called" error:nil];
 
-    // Build the synthetic launchOptions the removed BranchScene scene-init API used to build,
-    // so requestDeepLinkDataWithLaunchOptions applies the same early-return logic.
-    NSMutableDictionary *launchOptions = [[NSMutableDictionary alloc] init];
-    if (connectionOptions.userActivities.count) {
-        launchOptions[UIApplicationLaunchOptionsUserActivityDictionaryKey] = connectionOptions.userActivities.allObjects;
-    }
-    if (connectionOptions.URLContexts.count) {
-        launchOptions[UIApplicationLaunchOptionsURLKey] = connectionOptions.URLContexts.allObjects;
-    }
+    [self setSceneDeepLinkHandler:callback forSceneIdentifier:scene.session.persistentIdentifier];
 
-    // Handles the no-link cold start (enqueues a nil-URL request).
-    // Returns early without enqueueing when a URL scheme or Universal Link is present.
-    [self requestDeepLinkDataWithLaunchOptions:launchOptions callback:callback];
-
-    // Mirror BranchScene: explicitly resolve the URL from connectionOptions,
-    // equivalent to the continueUserActivity: / openURLContexts: calls BranchScene makes
-    // once the session is up — the work `+[Branch initialize:]` now covers.
-    if (connectionOptions.userActivities.count) {
-        NSUserActivity *activity = connectionOptions.userActivities.allObjects.firstObject;
-        // Run the same preprocessing as the legacy continueUserActivity: / warm scene
-        // continueUserActivity: paths before enqueueing, whatever the activity type:
-        // -processUserActivity: itself branches on NSUserActivityTypeBrowsingWeb vs. Spotlight
-        // vs. neither, so a type check here would only re-do that decision and, for anything
-        // other than NSUserActivityTypeBrowsingWeb, drop the activity instead of handling it.
-        BOOL filtered = NO;
-        [self processUserActivity:activity sceneIdentifier:scene.session.persistentIdentifier filtered:&filtered];
-        if (!filtered) {
-            // nil only for a non-Branch Spotlight identifier, which enqueues a deferred data
-            // lookup rather than resolving a link.
-            [self requestDeepLinkData:[self deepLinkURLStringForUserActivity:activity]];
-        }
+    // Resolves the connecting activity if there is one, else the connecting URL, else enqueues a
+    // nil-URL request for the no-link cold start.
+    NSUserActivity *activity = connectionOptions.userActivities.allObjects.firstObject;
+    if (activity) {
+        [self requestDeepLinkDataWithScene:scene continueUserActivity:activity];
     } else if (connectionOptions.URLContexts.count) {
-        UIOpenURLContext *context = connectionOptions.URLContexts.allObjects.firstObject;
-        // Run the same preprocessing as the legacy handleDeepLink: path before enqueueing.
-        BOOL filtered = NO;
-        [self processDeepLinkURL:context.URL sceneIdentifier:scene.session.persistentIdentifier filtered:&filtered];
-        if (!filtered) {
-            [self requestDeepLinkData:context.URL.absoluteString];
-        }
+        [self requestDeepLinkDataWithScene:scene openURLContexts:connectionOptions.URLContexts];
+    } else {
+        [self requestDeepLinkData:nil sceneIdentifier:scene.session.persistentIdentifier];
     }
 }
+#endif
 
 // Called from scene:openURLContexts:
 - (void)requestDeepLinkDataWithScene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)urlContexts {
@@ -2332,7 +2447,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 
     if (filtered) return;
 
-    [self requestDeepLinkData:context.URL.absoluteString];
+    [self requestDeepLinkDataForDeliveredLink:context.URL.absoluteString sceneIdentifier:scene.session.persistentIdentifier];
 }
 
 // Called from scene:continueUserActivity:
@@ -2349,9 +2464,8 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     // than resolving a link.
     NSString *urlStr = [self deepLinkURLStringForUserActivity:userActivity];
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:scene.session.persistentIdentifier];
 }
-#endif
 
 
 #pragma mark - Branch Attribution Methods
@@ -2543,11 +2657,6 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
 
 // Notifies the delegate and builds an open request with the shared completion handling.
 - (BranchRequestOpen *)openRequest {
-    return [self openRequestCallingHandler:NO];
-}
-
-// Builds an open request. When callHandler is YES the stored deep link handler receives the open's result.
-- (BranchRequestOpen *)openRequestCallingHandler:(BOOL)callHandler {
     NSURL *URL = (self.preferenceHelper.referringURL.length) ? [NSURL URLWithString:self.preferenceHelper.referringURL] : nil;
     if ([self.delegate respondsToSelector:@selector(branch:willStartSessionWithURL:)]) {
         [self.delegate branch:self willStartSessionWithURL:URL];
@@ -2556,20 +2665,13 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
     callbackWithStatus openCallback = ^(BOOL success, NSError *error) {
         // callback on main, this is generally what the client expects and maintains our previous behavior
         dispatch_async(dispatch_get_main_queue(), ^ {
-            callbackWithParams handler = callHandler ? [self storedDeepLinkHandler] : nil;
             if (error) {
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"sendOpen failed with error: %@", error] error:error];
                 [self handleInitFailure:error];
-                if (handler) {
-                    handler(@{}, error);
-                }
             } else {
                 [self handleInitSuccess];
                 NSDictionary *params = [self getLatestReferringParams];
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"sendOpen completed with params: %@", params] error:nil];
-                if (handler) {
-                    handler(params ?: @{}, nil);
-                }
             }
         });
     };
@@ -2582,12 +2684,8 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
     return openReq;
 }
 
+// Enqueues the organic open.
 - (void)enqueueUnattributedOpen {
-    [self enqueueUnattributedOpenCallingHandler:NO];
-}
-
-// Enqueues the organic open. When callHandler is YES the stored deep link handler receives its result.
-- (void)enqueueUnattributedOpenCallingHandler:(BOOL)callHandler {
     [[BranchLogger shared] logDebug:@"sendOpen called" error:nil];
 
     if ([_preferenceHelper.attributionLevel isEqualToString:BranchAttributionLevelNone]) {
@@ -2596,7 +2694,7 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
         return;
     }
 
-    BranchRequestOpen *openReq = [self openRequestCallingHandler:callHandler];
+    BranchRequestOpen *openReq = [self openRequest];
     self.openSentThisForegroundPeriod = YES;
     [[BranchLogger shared] logDebug: @"Branch sendOpen network request queued." error:nil];
     [self.requestQueue enqueue:openReq withPriority:NSOperationQueuePriorityHigh];
