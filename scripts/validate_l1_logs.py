@@ -187,6 +187,32 @@ REQUIRED_PER_ENDPOINT = {
 ATTRIBUTION_LEVEL_FULL = "FULL"
 ATTRIBUTION_LEVEL_NONE = "NONE"
 
+# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
+# -addOpenTokensToJSON:, -addTimestampsToJSON:, the device block in
+# -updateDeviceInfoToMutableDictionary:, -addPartnerParametersToJSON: and
+# -addODMInfoToJSON:. Read from the iOS code, not copied from the Android list:
+# iOS does not gate `identity`, which Android does.
+NONE_DEEPLINK_ABSENT = (
+    "randomized_device_token",
+    "randomized_bundle_token",
+    "first_install_time",
+    "latest_install_time",
+    "lastest_update_time",
+    "previous_update_time",
+    "update",
+    "hardware_id",
+    "hardware_id_type",
+    "is_hardware_id_real",
+    "ios_vendor_id",
+    "anon_id",
+    "local_ip",
+    "opted_in_status",
+    "first_opt_in",
+    "partner_data",
+    "odm_info",
+    "odm_first_open_timestamp",
+)
+
 # What the wire must look like after a scenario ran. All endpoint names live
 # here rather than in the checks, so the same checks serve Android's `/v1/*`
 # capture and this line's `/v3/*` one.
@@ -251,14 +277,16 @@ SCENARIO_CONTRACTS = {
     # is NONE. Resolution is exempt from the NONE gate and the attributed open
     # is not, so the resolution goes out and the open does not. Only those two
     # endpoints are counted, so other traffic such as link creation is outside
-    # this contract. The test plan also asks that identifiers be cleared, which
-    # is a field-level assertion this layer does not make. The /v3/deeplink must
-    # carry `ios_app_link_url`, which BNCRequestFactory sets whenever a URL
-    # reaches the request, so a launch at NONE with no link fails.
+    # this contract. The /v3/deeplink carries none of NONE_DEEPLINK_ABSENT and
+    # does carry tracking_disabled, which -addDefaultRequestDataToJSON: sets at
+    # NONE. It must also carry `ios_app_link_url`, which BNCRequestFactory sets
+    # whenever a URL reaches the request, so a launch at NONE with no link fails.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
-        "fields": {"/v3/deeplink": {"ios_app_link_url": 1}},
+        "fields": {
+            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1, "ios_app_link_url": 1},
+        },
     },
     # cold_https: a Universal Link delivered into a freshly launched
     # process. One open, not two: iOS hands a cold Universal Link to a
