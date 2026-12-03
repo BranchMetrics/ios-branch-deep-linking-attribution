@@ -102,17 +102,25 @@ class ScenarioContractModelTests(unittest.TestCase):
     def test_every_fields_endpoint_is_also_in_counts(self):
         # A typo here would otherwise assert nothing: no request matches the
         # misspelled endpoint, so the count is 0 and a `0` rule passes vacuously.
+        # A positioned key (`/v3/events/open[-1]`) names its endpoint before the
+        # position, and the position must exist within that endpoint's count.
         for name, contract in v.SCENARIO_CONTRACTS.items():
             for endpoint in contract["fields"]:
-                self.assertIn(endpoint, contract["counts"], f"contract '{name}'")
+                match = v.POSITIONED_ENDPOINT.match(endpoint)
+                path = match.group("path") if match else endpoint
+                self.assertIn(path, contract["counts"], f"contract '{name}'")
+                if match:
+                    index, count = int(match.group("index")), contract["counts"][path]
+                    self.assertTrue(-count <= index < count, f"{name}:{endpoint}")
 
     def test_a_field_count_cannot_exceed_its_endpoint_count(self):
+        # A positioned key holds one request, so its rules count at most 1.
         for name, contract in v.SCENARIO_CONTRACTS.items():
             for endpoint, fields in contract["fields"].items():
+                match = v.POSITIONED_ENDPOINT.match(endpoint)
+                limit = 1 if match else contract["counts"][endpoint]
                 for field, count in fields.items():
-                    self.assertLessEqual(
-                        count, contract["counts"][endpoint], f"{name}:{endpoint}:{field}"
-                    )
+                    self.assertLessEqual(count, limit, f"{name}:{endpoint}:{field}")
 
     def test_counts_are_non_negative_integers(self):
         for name, contract in v.SCENARIO_CONTRACTS.items():

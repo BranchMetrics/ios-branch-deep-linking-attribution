@@ -25,45 +25,6 @@
     return activity;
 }
 
-+ (nullable UIWindowScene *)connectedWindowScene {
-    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if ([scene isKindOfClass:[UIWindowScene class]]) {
-            return (UIWindowScene *)scene;
-        }
-    }
-    return nil;
-}
-
-// Delivers `deliver` once `BranchDidStartSessionNotification` fires, or after a ten-second
-// fallback if it never does, so a synthetic activity always lands after the launch-time
-// automatic open, never racing it.
-+ (void)deliverAfterSessionStart:(dispatch_block_t)deliver {
-    __block BOOL delivered = NO;
-    __block id observer = nil;
-    dispatch_block_t wrapped = ^{
-        if (delivered) return;
-        delivered = YES;
-        if (observer) {
-            [[NSNotificationCenter defaultCenter] removeObserver:observer];
-            observer = nil;
-        }
-        deliver();
-    };
-    observer = [[NSNotificationCenter defaultCenter]
-        addObserverForName:BranchDidStartSessionNotification
-                    object:nil
-                     queue:[NSOperationQueue mainQueue]
-                usingBlock:^(NSNotification *note) {
-                    wrapped();
-                }];
-    dispatch_after(
-        dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)),
-        dispatch_get_main_queue(),
-        ^{
-            wrapped();
-        });
-}
-
 + (void)installWarmIfRequestedForApplication:(UIApplication *)application {
     NSString *urlString = [[NSUserDefaults standardUserDefaults] stringForKey:@"testSpotlightWarmURL"];
     if (urlString.length == 0) {
@@ -73,8 +34,8 @@
     NSLog(@"[TestHook] -testSpotlightWarmURL received: %@", urlString);
     NSUserActivity *activity = [self spotlightActivityWithIdentifier:urlString];
 
-    [self deliverAfterSessionStart:^{
-        UIWindowScene *scene = [self connectedWindowScene];
+    [TestBedDeepLinkTestHook deliverAfterSessionStart:^{
+        UIWindowScene *scene = [TestBedDeepLinkTestHook connectedWindowScene];
         id<UISceneDelegate> sceneDelegate = (id<UISceneDelegate>)scene.delegate;
         if (scene == nil || ![sceneDelegate respondsToSelector:@selector(scene:continueUserActivity:)]) {
             NSLog(@"[TestHook] No connected scene delegate implementing scene:continueUserActivity:");
@@ -82,7 +43,7 @@
         }
         NSLog(@"[TestHook] Delivering synthetic scene:continueUserActivity: (warm): %@", urlString);
         [sceneDelegate scene:scene continueUserActivity:activity];
-    }];
+    } fallbackAfter:10.0];
 }
 
 + (void)installColdIfRequestedForApplication:(UIApplication *)application {
@@ -94,8 +55,8 @@
     NSLog(@"[TestHook] -testSpotlightColdURL received: %@", urlString);
     NSUserActivity *activity = [self spotlightActivityWithIdentifier:urlString];
 
-    [self deliverAfterSessionStart:^{
-        UIWindowScene *scene = [self connectedWindowScene];
+    [TestBedDeepLinkTestHook deliverAfterSessionStart:^{
+        UIWindowScene *scene = [TestBedDeepLinkTestHook connectedWindowScene];
         if (scene == nil) {
             NSLog(@"[TestHook] No connected scene to deliver the synthetic connection options to");
             return;
@@ -110,7 +71,7 @@
                                                              callback:^(NSDictionary *params, NSError *error) {
             NSLog(@"[TestHook] Cold Spotlight callback params: %@ error: %@", params, error);
         }];
-    }];
+    } fallbackAfter:10.0];
 }
 
 #endif
