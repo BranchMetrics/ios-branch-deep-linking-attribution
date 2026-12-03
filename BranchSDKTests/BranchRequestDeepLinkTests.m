@@ -70,13 +70,16 @@ static NSString * const kResolvedLinkPayloadJSON =
 @property (nonatomic, copy) NSString *savedExternalIntentURI;
 @property (nonatomic, assign) BOOL savedDropURLOpen;
 @property (nonatomic, copy) id savedDeepLinkHandler;
-// First-launch state. The install open test also writes the device token, pasteboard flag and
-// register-app flag, so those are restored too.
+// First-launch state. The install open test also writes the device token, flags, user alias,
+// build date and link click id, so those are restored too.
 @property (nonatomic, copy) NSString *savedInstallParams;
 @property (nonatomic, copy) NSString *savedBundleToken;
 @property (nonatomic, copy) NSString *savedDeviceToken;
 @property (nonatomic, assign) BOOL savedPasteboardChecked;
 @property (nonatomic, assign) BOOL savedInvokeRegisterApp;
+@property (nonatomic, copy) NSString *savedUserAlias;
+@property (nonatomic, strong) NSDate *savedPreviousAppBuildDate;
+@property (nonatomic, copy) NSString *savedLinkClickIdentifier;
 @end
 
 @implementation BranchRequestDeepLinkTests
@@ -103,6 +106,9 @@ static NSString * const kResolvedLinkPayloadJSON =
     self.savedDeviceToken = preferenceHelper.randomizedDeviceToken;
     self.savedPasteboardChecked = preferenceHelper.pasteboardChecked;
     self.savedInvokeRegisterApp = preferenceHelper.invokeRegisterApp;
+    self.savedUserAlias = preferenceHelper.userAlias;
+    self.savedPreviousAppBuildDate = preferenceHelper.previousAppBuildDate;
+    self.savedLinkClickIdentifier = preferenceHelper.linkClickIdentifier;
 
     preferenceHelper.sessionParams = nil;
     // A first-ever launch: no bundle token yet, nothing attributed yet.
@@ -150,6 +156,9 @@ static NSString * const kResolvedLinkPayloadJSON =
     preferenceHelper.randomizedDeviceToken = self.savedDeviceToken;
     preferenceHelper.pasteboardChecked = self.savedPasteboardChecked;
     preferenceHelper.invokeRegisterApp = self.savedInvokeRegisterApp;
+    preferenceHelper.userAlias = self.savedUserAlias;
+    preferenceHelper.previousAppBuildDate = self.savedPreviousAppBuildDate;
+    preferenceHelper.linkClickIdentifier = self.savedLinkClickIdentifier;
 
     // Drain any already-scheduled async block against this clean baseline.
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
@@ -329,6 +338,16 @@ static NSString * const kResolvedLinkPayloadJSON =
     XCTAssertEqualObjects(firstParams[@"$canonical_identifier"], @"content/12345");
     XCTAssertEqualObjects(firstParams[@"~campaign"], @"beta launch",
                           @"The whole payload must be saved, not just the fields the SDK reads internally.");
+}
+
+// A deferred match on a first launch with no URL is saved as the first referring params.
+- (void)testFirstLaunchDeferredResolutionPopulatesFirstReferringParams {
+    BranchRequestDeepLink *request = [[BranchRequestDeepLink alloc] initWithCallback:nil];
+
+    [request processResponse:[self resolvedDeepLinkResponse] error:nil];
+
+    XCTAssertEqualObjects([self.branch getFirstReferringParams][BRANCH_RESPONSE_KEY_BRANCH_REFERRING_LINK],
+                          kResolvedLinkURL);
 }
 
 // An organic first launch has no referring link to save.
