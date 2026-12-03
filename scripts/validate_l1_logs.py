@@ -156,9 +156,10 @@ REQUIRED_V2_EVENT_NOT_NONE = ["idfv"]
 #
 # `/v3/deeplink` shares the open contract because it IS the open payload:
 # BNCRequestFactory.dataForDeepLinkWithURLString: copies
-# dataForRequestOpenWithURLString: and adds `ios_app_link_url`. That extra
-# key is NOT required — it is only set when the resolution was driven by a
-# URL, and captured cold-resolution payloads do not carry it.
+# dataForRequestOpenWithURLString: and adds `ios_app_link_url`, the link URL
+# the request was given. That key is not required here because a
+# `/v3/deeplink` without a link (organic_open) does not carry it; the
+# scenario contracts below require or forbid it.
 REQUIRED_PER_ENDPOINT = {
     "/v3/events/open": {
         "always": REQUIRED_COMMON,
@@ -186,6 +187,32 @@ REQUIRED_PER_ENDPOINT = {
 ATTRIBUTION_LEVEL_FULL = "FULL"
 ATTRIBUTION_LEVEL_NONE = "NONE"
 
+# Fields the NONE gate in BNCRequestFactory keeps off a /v3/deeplink:
+# -addOpenTokensToJSON:, -addTimestampsToJSON:, the device block in
+# -updateDeviceInfoToMutableDictionary:, -addPartnerParametersToJSON: and
+# -addODMInfoToJSON:. Read from the iOS code, not copied from the Android list:
+# iOS does not gate `identity`, which Android does.
+NONE_DEEPLINK_ABSENT = (
+    "randomized_device_token",
+    "randomized_bundle_token",
+    "first_install_time",
+    "latest_install_time",
+    "lastest_update_time",
+    "previous_update_time",
+    "update",
+    "hardware_id",
+    "hardware_id_type",
+    "is_hardware_id_real",
+    "ios_vendor_id",
+    "anon_id",
+    "local_ip",
+    "opted_in_status",
+    "first_opt_in",
+    "partner_data",
+    "odm_info",
+    "odm_first_open_timestamp",
+)
+
 # What the wire must look like after a scenario ran. All endpoint names live
 # here rather than in the checks, so the same checks serve Android's `/v1/*`
 # capture and this line's `/v3/*` one.
@@ -202,6 +229,9 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #           character: on 4.0 and 6.0 the install is a `/v3/events/open` like
 #           any other, and EMT-4027 shipped with nothing on the surface ever
 #           being an install. Counts were identical throughout.
+#           An endpoint key may end in a position, `/v3/events/open[0]` for the
+#           first such request or `[-1]` for the last, to hold one request to
+#           the rule, as the Android validator does. A missing position fails.
 #
 # Optional keys, for a scenario whose endpoint total is deliberately not exact:
 #
@@ -212,7 +242,8 @@ ATTRIBUTION_LEVEL_NONE = "NONE"
 #                   from counts.
 #
 # `cold_https`, `cold_uriScheme`, `cold_firstInstall`, `warm_uriScheme`,
-# `hot_uriScheme` and `attribution_none` are test-plan scenarios. `install` and `deeplink` are not
+# `hot_uriScheme`, `warm_https_onNewIntent`, `organic_open`, `attribution_none`
+# and `late_userActivity` are test-plan scenarios. `install` and `deeplink` are not
 # in the plan: they are the runs the harness drives today.
 SCENARIO_CONTRACTS = {
     # install: the harness uninstalls first (run_l1_instrumented.sh), so no
@@ -232,16 +263,51 @@ SCENARIO_CONTRACTS = {
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {},
     },
+    # organic_open: a launch with no link on a device that already has the app
+    # (run_cold_launch.sh with no URL). The launch call sends its /v3/deeplink
+    # with no URL, then the open. Neither carries a link: an open with
+    # `link_data` would credit this launch to a link that did not drive it. The
+    # open carries the token, which separates it from the install run.
+    "organic_open": {
+        "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
+        "order": (("/v3/deeplink", "/v3/events/open"),),
+        "fields": {
+            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0, "ios_app_link_url": 0},
+            "/v3/events/open": {"link_data": 0, "randomized_bundle_token": 1},
+        },
+    },
     # attribution_none: a link resolved while the consumer-protection level
     # is NONE. Resolution is exempt from the NONE gate and the attributed open
     # is not, so the resolution goes out and the open does not. Only those two
     # endpoints are counted, so other traffic such as link creation is outside
-    # this contract. The test plan also asks that identifiers be cleared, which
-    # is a field-level assertion this layer does not make.
+    # this contract. The /v3/deeplink carries none of NONE_DEEPLINK_ABSENT and
+    # does carry tracking_disabled, which -addDefaultRequestDataToJSON: sets at
+    # NONE. It must also carry `ios_app_link_url`, which BNCRequestFactory sets
+    # whenever a URL reaches the request, so a launch at NONE with no link fails.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
-        "fields": {},
+        "fields": {
+            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1, "ios_app_link_url": 1},
+        },
+    },
+    # late_userActivity: a launch with no link, then the link's activity
+    # delivered through the scene delegate's scene:continueUserActivity: once
+    # the launch's /v3/events/open has completed (-testLateDeepLinkURL; the SDK
+    # posts BranchDidStartSessionNotification when an open completes). The
+    # launch sends its /v3/deeplink with no URL and its open; the link then
+    # sends its own /v3/deeplink and open, after the launch's open. The link is
+    # credited once: only the last open carries `link_data`, and the launch's
+    # open, already reported, carries none.
+    "late_userActivity": {
+        "counts": {"/v3/deeplink": 2, "/v3/events/open": 2},
+        "order": (("/v3/events/open", "/v3/deeplink"),),
+        "fields": {
+            "/v3/deeplink[0]": {"universal_link_url": 0, "external_intent_uri": 0},
+            "/v3/deeplink[-1]": {"universal_link_url": 1},
+            "/v3/events/open[0]": {"link_data": 0},
+            "/v3/events/open[-1]": {"link_data": 1},
+        },
     },
     # cold_https: a Universal Link delivered into a freshly launched
     # process. One open, not two: iOS hands a cold Universal Link to a
@@ -307,6 +373,19 @@ SCENARIO_CONTRACTS = {
         "counts": {"/v3/deeplink": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {"/v3/deeplink": {"external_intent_uri": 1}},
+        "carrying": {"/v3/events/open": {"link_data": 1}},
+        "carried_by_all": {"/v3/events/open": ("randomized_bundle_token",)},
+        "max_counts": {"/v3/events/open": 2},
+    },
+    # warm_https_onNewIntent: a Universal Link opened into the backgrounded app
+    # (run_h2_hot.sh with WARM=1), counted on the delivery delta (--pre). As in
+    # warm_uriScheme, a warm delivery can add a plain open without link_data,
+    # so opens are bounded rather than exact. Checked locally only: a GitHub
+    # runner sends a Universal Link to Safari instead of the TestBed (EMT-4446).
+    "warm_https_onNewIntent": {
+        "counts": {"/v3/deeplink": 1},
+        "order": (("/v3/deeplink", "/v3/events/open"),),
+        "fields": {"/v3/deeplink": {"universal_link_url": 1, "external_intent_uri": 0}},
         "carrying": {"/v3/events/open": {"link_data": 1}},
         "carried_by_all": {"/v3/events/open": ("randomized_bundle_token",)},
         "max_counts": {"/v3/events/open": 2},
@@ -388,6 +467,23 @@ def occurs_after(uris, earlier, later):
     return False
 
 
+POSITIONED_ENDPOINT = re.compile(r"^(?P<path>/.+)\[(?P<index>-?\d+)\]$")
+
+
+def requests_for(entries, endpoint):
+    """The requests a `fields` key names: every request to the endpoint, or for a
+    positioned key such as `/v3/events/open[-1]` that one request. None when the
+    position is not in the capture."""
+    match = POSITIONED_ENDPOINT.match(endpoint)
+    if match is None:
+        return [e for e in entries if e["uri"] == endpoint]
+    requests = [e for e in entries if e["uri"] == match.group("path")]
+    index = int(match.group("index"))
+    if not -len(requests) <= index < len(requests):
+        return None
+    return [requests[index]]
+
+
 def assert_contract(entries, contract):
     """Check a normalized capture against a scenario contract.
 
@@ -423,7 +519,14 @@ def assert_contract(entries, contract):
             errors.append(f"Expected a '{later}' request after a '{earlier}' one.")
 
     for endpoint, fields in sorted(contract.get("fields", {}).items()):
-        matching = [e for e in entries if e["uri"] == endpoint]
+        matching = requests_for(entries, endpoint)
+        if matching is None:
+            path, index = POSITIONED_ENDPOINT.match(endpoint).groups()
+            errors.append(
+                f"Expected a '{endpoint}' request, but {uris.count(path)} '{path}' "
+                f"request(s) were captured."
+            )
+            continue
         for field, expected in sorted(fields.items()):
             actual = sum(
                 1 for e in matching if is_present(lookup_field(e["request"], field))
@@ -644,21 +747,32 @@ def validate_entries(entries, contract):
 
 
 def assert_delivered_url(entries, url):
-    """Check that each resolve, and each open carrying link_data, carries `url`, the URL the driver delivered.
+    """Check that `url`, the URL the driver delivered, is the link on the wire: each resolve that carries a
+    link carries `url` as external_intent_uri (a scheme link) or universal_link_url (a Universal Link), at
+    least one resolve carries a link, and each open with link_data carries `url` as +non_branch_link or
+    ~referring_link. A resolve with no link is not checked, so a launch's resolve before a late link passes.
     Skipping opens without link_data removes a failure only for contracts that do not require it on every open."""
-    errors = []
+    errors, resolved = [], False
     for entry in entries:
         if entry["uri"] == "/v3/deeplink":
-            actual = lookup_field(entry["request"], "external_intent_uri")
+            links = [lookup_field(entry["request"], f) for f in ("external_intent_uri", "universal_link_url")]
+            links = [link for link in links if is_present(link)]
+            if not links:
+                continue
+            resolved = True
         elif entry["uri"] == "/v3/events/open":
             link_data = lookup_field(entry["request"], "link_data")
             if not is_present(link_data):
                 continue
-            actual = link_data.get("+non_branch_link") if isinstance(link_data, dict) else None
+            links = [link_data.get(f) for f in ("+non_branch_link", "~referring_link")] if isinstance(link_data, dict) else []
+            links = [link for link in links if is_present(link)]
         else:
             continue
-        if actual != url:
+        if url not in links:
+            actual = links[0] if len(links) == 1 else (links or None)
             errors.append(f"Expected '{entry['uri']}' to carry the delivered URL {url}, got {actual!r}.")
+    if not resolved:
+        errors.insert(0, f"Expected a '/v3/deeplink' to carry the delivered URL {url}, but none carried a link.")
     return errors
 
 
@@ -703,7 +817,9 @@ def main():
     )
     parser.add_argument(
         "--url",
-        help="URL the driver delivered; every resolve and every open carrying link_data must carry it",
+        help="URL the driver delivered: every resolve that carries a link, and at least one, must carry it as "
+        "external_intent_uri or universal_link_url, and every open with link_data as +non_branch_link or "
+        "~referring_link",
     )
     args = parser.parse_args()
     log_file_path = args.log_file

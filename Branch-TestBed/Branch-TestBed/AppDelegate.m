@@ -10,6 +10,7 @@
 #import "LogOutputViewController.h"
 #import "NavigationController.h"
 #import "ViewController.h"
+#import "TestBedDeepLinkTestHook.h"
 #import "TestBedSpotlightSceneTestHook.h"
 @import BranchSDK;
 #import <UserNotifications/UserNotifications.h>
@@ -163,6 +164,8 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     // requestDeepLinkDataWithSceneOptions:scene:callback:.
 
 #if DEBUG
+    [self applyTestAttributionLevel];
+    [TestBedDeepLinkTestHook installLateDeliveryIfRequested];
     [TestBedSpotlightSceneTestHook installIfRequested:application];
 #endif
 
@@ -172,6 +175,33 @@ didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
 
     return YES;
 }
+
+#if DEBUG
+/// Sets the consumer-protection attribution level named by the `-testAttributionLevel` launch
+/// argument (FULL, REDUCED, MINIMAL or NONE), so the scene delegate's launch call goes out at
+/// that level. Passes the SDK's own constant, which the SDK compares by pointer, and no session
+/// reset, so the launch call sends the launch's only open. Does nothing when the argument is
+/// absent or names no level.
+- (void)applyTestAttributionLevel {
+    NSString *name = [[NSUserDefaults standardUserDefaults] stringForKey:@"testAttributionLevel"];
+    if (name.length == 0) {
+        return;
+    }
+    NSDictionary<NSString *, BranchAttributionLevel> *levels = @{
+        BranchAttributionLevelFull: BranchAttributionLevelFull,
+        BranchAttributionLevelReduced: BranchAttributionLevelReduced,
+        BranchAttributionLevelMinimal: BranchAttributionLevelMinimal,
+        BranchAttributionLevelNone: BranchAttributionLevelNone,
+    };
+    BranchAttributionLevel level = levels[name.uppercaseString];
+    if (level == nil) {
+        NSLog(@"[TestHook] -testAttributionLevel names no level: %@", name);
+        return;
+    }
+    NSLog(@"[TestHook] -testAttributionLevel: %@", level);
+    [[Branch sharedInstance] setConsumerProtectionAttributionLevel:level resetSession:NO];
+}
+#endif
 
 #pragma mark - Creating links
 

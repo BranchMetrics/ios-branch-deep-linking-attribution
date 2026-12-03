@@ -102,17 +102,25 @@ class ScenarioContractModelTests(unittest.TestCase):
     def test_every_fields_endpoint_is_also_in_counts(self):
         # A typo here would otherwise assert nothing: no request matches the
         # misspelled endpoint, so the count is 0 and a `0` rule passes vacuously.
+        # A positioned key (`/v3/events/open[-1]`) names its endpoint before the
+        # position, and the position must exist within that endpoint's count.
         for name, contract in v.SCENARIO_CONTRACTS.items():
             for endpoint in contract["fields"]:
-                self.assertIn(endpoint, contract["counts"], f"contract '{name}'")
+                match = v.POSITIONED_ENDPOINT.match(endpoint)
+                path = match.group("path") if match else endpoint
+                self.assertIn(path, contract["counts"], f"contract '{name}'")
+                if match:
+                    index, count = int(match.group("index")), contract["counts"][path]
+                    self.assertTrue(-count <= index < count, f"{name}:{endpoint}")
 
     def test_a_field_count_cannot_exceed_its_endpoint_count(self):
+        # A positioned key holds one request, so its rules count at most 1.
         for name, contract in v.SCENARIO_CONTRACTS.items():
             for endpoint, fields in contract["fields"].items():
+                match = v.POSITIONED_ENDPOINT.match(endpoint)
+                limit = 1 if match else contract["counts"][endpoint]
                 for field, count in fields.items():
-                    self.assertLessEqual(
-                        count, contract["counts"][endpoint], f"{name}:{endpoint}:{field}"
-                    )
+                    self.assertLessEqual(count, limit, f"{name}:{endpoint}:{field}")
 
     def test_counts_are_non_negative_integers(self):
         for name, contract in v.SCENARIO_CONTRACTS.items():
@@ -378,6 +386,20 @@ class AttributionNoneContractTests(unittest.TestCase):
         self.assertIn("must not be captured", errors[0])
         self.assertIn("/v3/events/open", errors[0])
 
+    def test_a_launch_at_none_without_a_link_fails(self):
+        # The same two counts as a launch at NONE with no link: only the URL on the
+        # /v3/deeplink tells them apart.
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "attribution_none.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/deeplink":
+                del entry["request"]["ios_app_link_url"]
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("attribution_none"))
+        self.assertEqual(
+            errors,
+            ["Expected 1 of the '/v3/deeplink' request(s) to carry 'ios_app_link_url', but 0 of 1 did."],
+        )
+
     def test_the_old_global_rule_would_have_failed_this_correct_capture(self):
         # The retired MANDATORY_ENDPOINT required an open in every capture.
         # install still does, and attribution_none's capture is correct without
@@ -388,13 +410,51 @@ class AttributionNoneContractTests(unittest.TestCase):
             f"Expected the open requirement to fire: {errors}",
         )
 
-    def test_attribution_none_does_not_assert_that_identifiers_were_cleared(self):
-        # Recorded, not hidden: that is a field-level assertion, and this layer
-        # is bounded at counts and required-field presence.
-        self.assertEqual(
-            set(v.contract_for("attribution_none")["counts"]),
-            {"/v3/deeplink", "/v3/events/open"},
+    def test_a_deeplink_carrying_identifiers_fails(self):
+        # The other half of N3: the /v3/deeplink goes out at NONE without the
+        # identifiers the gate strips. Each one it carries is its own failure.
+        errors, _ = _run_validation(
+            "attribution_none_deeplink_carries_identifiers.txt", v.contract_for("attribution_none")
         )
+        for field in ("randomized_device_token", "randomized_bundle_token", "hardware_id", "anon_id"):
+            self.assertIn(
+                f"No '/v3/deeplink' request may carry '{field}', but 1 of 1 did.", errors
+            )
+        self.assertEqual(len(errors), 4, errors)
+
+    def test_every_field_the_gate_strips_can_fail(self):
+        # A rule only shown passing cannot be told from a rule that is not there.
+        for field in v.NONE_DEEPLINK_ABSENT:
+            entries = v.parse_branch_logs(_fixture("attribution_none.txt"))
+            entries[0]["request"][field] = "present"
+            with redirect_stdout(io.StringIO()):
+                errors = v.validate_entries(entries, v.contract_for("attribution_none"))
+            with self.subTest(field=field):
+                self.assertEqual(
+                    errors, [f"No '/v3/deeplink' request may carry '{field}', but 1 of 1 did."]
+                )
+
+    def test_partner_data_and_the_odm_fields_are_gated(self):
+        # -addPartnerParametersToJSON: returns early at NONE, and -addODMInfoToJSON:
+        # adds the ODM fields only at FULL. Partner parameters carry hashed email and phone.
+        for field in ("partner_data", "odm_info", "odm_first_open_timestamp"):
+            with self.subTest(field=field):
+                self.assertIn(field, v.NONE_DEEPLINK_ABSENT)
+
+    def test_a_deeplink_without_tracking_disabled_fails(self):
+        entries = v.parse_branch_logs(_fixture("attribution_none.txt"))
+        entries[0]["request"].pop("tracking_disabled")
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("attribution_none"))
+        self.assertIn(
+            "Expected 1 of the '/v3/deeplink' request(s) to carry 'tracking_disabled', but 0 of 1 did.",
+            errors,
+        )
+
+    def test_identity_is_not_asserted(self):
+        # A parity difference, recorded: iOS does not gate `identity` at NONE
+        # (-addDeveloperUserIDToJSON:), and Android does.
+        self.assertNotIn("identity", v.contract_for("attribution_none")["fields"]["/v3/deeplink"])
 
 
 class ColdHttpsContractTests(unittest.TestCase):

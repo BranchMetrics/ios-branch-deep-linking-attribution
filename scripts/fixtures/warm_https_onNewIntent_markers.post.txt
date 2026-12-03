@@ -1,0 +1,13 @@
+[TestBedLifecycle] applicationDidBecomeActive
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] applicationWillResignActive
+[TestBedLifecycle] applicationDidEnterBackground
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] continueUserActivity
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] applicationDidBecomeActive
+[TestBedLifecycle] latestReferringParams
+[TestBedLifecycle] latestReferringParams

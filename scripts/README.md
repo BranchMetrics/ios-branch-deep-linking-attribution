@@ -38,7 +38,9 @@ Each scenario is one harness invocation with its own capture.
 so two scenarios sharing one run would leave only the last one's capture.
 
 Each scenario declares a contract: the exact number of requests per endpoint,
-which endpoints must not appear, and the order between them. There is no global
+which endpoints must not appear, and the order between them. A field rule can
+name one request by position, `/v3/events/open[0]` or `[-1]`, as the Android
+validator does. There is no global
 rule any more — a scenario that requires an open says so in its contract.
 
 ```bash
@@ -73,6 +75,43 @@ COLD_EXPECT_RUNTIME=iOS-18-5 COLD_URL='branchtest://open?l1_scenario=cold_uriSch
 CAPTURE_NAME=wire-cold_uriScheme OUTPUT_DIR=/tmp/c2 ./scripts/run_cold_launch.sh
 python3 scripts/validate_l1_logs.py /tmp/c2/wire-cold_uriScheme.txt \
   --scenario cold_uriScheme --url 'branchtest://open?l1_scenario=cold_uriScheme'
+```
+
+```bash
+# organic_open: the same cold launch with no URL and no link (simctl launch).
+# Expect one /v3/deeplink with no URL, then one open carrying no link_data.
+COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-organic_open OUTPUT_DIR=/tmp/n1 \
+  ./scripts/run_cold_launch.sh
+python3 scripts/validate_l1_logs.py /tmp/n1/wire-organic_open.txt --scenario organic_open
+
+# attribution_none: the same cold launch at consumer-protection level NONE, with
+# a link. -testAttributionLevel sets the level before the launch call. Expect
+# one /v3/deeplink and no open.
+COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-attribution_none OUTPUT_DIR=/tmp/n3 \
+COLD_LAUNCH_ARGS='-testAttributionLevel NONE -testDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b' \
+  ./scripts/run_cold_launch.sh
+python3 scripts/validate_l1_logs.py /tmp/n3/wire-attribution_none.txt --scenario attribution_none
+
+# late_userActivity: the same cold launch with no link, then the link delivered
+# late: -testLateDeepLinkURL hands it to the scene delegate's
+# scene:continueUserActivity: once the launch's open completed. Expect the
+# launch's /v3/deeplink and open, then the link's /v3/deeplink and open; only
+# the last open carries link_data.
+COLD_EXPECT_RUNTIME=iOS-18-5 CAPTURE_NAME=wire-late_userActivity OUTPUT_DIR=/tmp/n4 \
+COLD_LAUNCH_ARGS='-testLateDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b' \
+COLD_EXPECT_MARKER=continueUserActivity ./scripts/run_cold_launch.sh
+python3 scripts/validate_l1_logs.py /tmp/n4/wire-late_userActivity.txt --scenario late_userActivity \
+  --url https://bnctestbed.app.link/7HTLJ2jXi3b
+
+# warm_https_onNewIntent: a Universal Link opened into the backgrounded TestBed,
+# checked locally only: a GitHub runner sends the link to Safari (EMT-4446).
+# The driver keeps the install, so the associated domain stays fetched, and
+# exits with the lifecycle-marker check.
+HOT_SCENARIO=warm_https_onNewIntent H2_EXPECT_RUNTIME=iOS-18-5 \
+H2_URL=https://bnctestbed.app.link/7HTLJ2jXi3b OUTPUT_DIR=/tmp/w1 ./scripts/run_h2_hot.sh
+python3 scripts/validate_l1_logs.py /tmp/w1/wire-warm_https_onNewIntent.post.txt \
+  --scenario warm_https_onNewIntent --pre /tmp/w1/wire-warm_https_onNewIntent.pre.txt \
+  --url https://bnctestbed.app.link/7HTLJ2jXi3b
 ```
 
 The TestBed makes one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`

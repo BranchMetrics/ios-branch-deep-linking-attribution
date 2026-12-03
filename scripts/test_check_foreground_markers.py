@@ -155,6 +155,50 @@ class WarmMarkerTests(unittest.TestCase):
         self.assertIn("'applicationWillResignActive'", failed[0])
 
 
+W1_PRE = _fixture_bytes("warm_https_onNewIntent_markers.pre.txt")
+W1_DELTA = _fixture_bytes("warm_https_onNewIntent_markers.post.txt")[len(W1_PRE):]
+
+
+class WarmHttpsMarkerTests(unittest.TestCase):
+    """warm_https_onNewIntent reached a backgrounded app: backgrounded last before,
+    one continueUserActivity and one reactivation after."""
+
+    extra_args = ("--scenario", "warm_https_onNewIntent")
+    setUp = ForegroundMarkerTests.setUp
+    _write = ForegroundMarkerTests._write
+    _main = ForegroundMarkerTests._main
+
+    def test_the_warm_link_capture_passes(self):
+        # A Universal Link opened into the backgrounded TestBed with simctl openurl.
+        code, output, failed = self._main(W1_PRE, W1_PRE + W1_DELTA)
+        self.assertEqual((code, failed), (0, []), output)
+        self.assertIn("delta: continueUserActivity=1", output)
+
+    def test_a_reactivation_before_delivery_fails(self):
+        reordered = _markers("applicationDidBecomeActive", "continueUserActivity")
+        code, output, failed = self._main(W1_PRE, W1_PRE + reordered)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(failed), 1, output)
+        self.assertIn("Expected 'continueUserActivity' before 'applicationDidBecomeActive'", failed[0])
+
+    def test_a_scheme_delivery_fails_as_w1(self):
+        # The warm scheme capture woke the app through openURL, not continueUserActivity.
+        code, output, failed = self._main(WARM_PRE, WARM_PRE + WARM_DELTA)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(failed), 1, output)
+        self.assertIn("Expected exactly 1 'continueUserActivity' marker after delivery, found 0.", failed[0])
+
+    def test_a_hot_delivery_fails_as_warm(self):
+        code, output, failed = self._main(
+            _fixture_bytes("hot_https_foreground_markers.pre.txt"),
+            _fixture_bytes("hot_https_foreground_markers.post.txt"),
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(len(failed), 2, output)
+        self.assertIn("'applicationDidEnterBackground'", failed[0])
+        self.assertIn("'applicationDidBecomeActive' marker after delivery, found 0", failed[1])
+
+
 class HotHttpsForegroundMarkerTests(unittest.TestCase):
     """hot_https_foreground reached a foregrounded app: one continueUserActivity, no transition."""
 

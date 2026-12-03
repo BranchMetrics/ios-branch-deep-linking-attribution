@@ -25,6 +25,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface TestBedDeepLinkTestHook : NSObject
 
+#if DEBUG
+/// The first connected `UIWindowScene`, or nil when none is connected.
++ (nullable UIWindowScene *)connectedWindowScene;
+
+/// Runs `deliver` once on the main queue, when `BranchDidStartSessionNotification` first fires. The SDK
+/// posts it when the launch's `/v3/events/open` completes. With `fallback` above zero, runs `deliver`
+/// after that many seconds if the notification has not fired by then; with zero, only on the notification.
++ (void)deliverAfterSessionStart:(dispatch_block_t)deliver fallbackAfter:(NSTimeInterval)fallback;
+#endif
+
 /// Returns `connectionOptions` with the `-testDeepLinkURL` link added as a web-browsing user
 /// activity, the way iOS hands a cold Universal Link to a scene-based app. Returns the input
 /// unchanged when the argument is absent or not a valid URL, and in release builds.
@@ -37,6 +47,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// associated-domains routing). The argument is read only at launch, so a running process must
 /// be relaunched to receive a link.
 + (nullable UISceneConnectionOptions *)connectionOptionsByAddingTestLink:(nullable UISceneConnectionOptions *)connectionOptions;
+
+/// Delivers a synthetic Universal Link late if the app was launched with
+/// `-testLateDeepLinkURL <url>`, and does nothing otherwise. Once the first
+/// `BranchDidStartSessionNotification` fires, which the SDK posts when the launch's
+/// `/v3/events/open` completes, the URL is wrapped in a web-browsing `NSUserActivity` and passed to
+/// the connected scene delegate's `scene:continueUserActivity:`, the method UIKit calls for a
+/// Universal Link that reaches a running app. There is no timed fallback: if the notification
+/// never fires, nothing is delivered.
++ (void)installLateDeliveryIfRequested;
 
 @end
 
