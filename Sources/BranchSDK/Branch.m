@@ -2329,13 +2329,13 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     [[BranchLogger shared] logDebug:@"requestDeepLinkDataWithLaunchOptions called" error:nil];
 
     [self setStoredDeepLinkHandler:[self sceneHandlerForCallback:callback]];
-    [self requestDeepLinkDataForLaunchOptions:options sceneIdentifier:nil];
+    [self requestDeepLinkDataForLaunchOptions:options];
 }
 
 // Enqueues the launch-time request for options: the push notification link when there is one, a
 // nil-URL request when there is no link at all. Enqueues nothing when a URL scheme or Universal Link
-// is present, since that link arrives through its own call. sceneIdentifier is passed to the result.
-- (void)requestDeepLinkDataForLaunchOptions:(NSDictionary *)options sceneIdentifier:(NSString *)sceneIdentifier {
+// is present, since that link arrives through its own call.
+- (void)requestDeepLinkDataForLaunchOptions:(NSDictionary *)options {
     NSString *pushURL = nil;
 #if !TARGET_OS_TV
     id branchUrlFromPush = [options objectForKey:UIApplicationLaunchOptionsRemoteNotificationKey][BRANCH_PUSH_NOTIFICATION_PAYLOAD_KEY];
@@ -2352,7 +2352,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
         return;
     }
 
-    [self requestDeepLinkData:pushURL sceneIdentifier:sceneIdentifier];
+    [self requestDeepLinkData:pushURL];
 }
 
 // Called from application:openURL:options:

@@ -460,7 +460,8 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  process, whichever entry point delivers the link. Opens, including the open sent on foreground, do
  not invoke it. A later call replaces it; nil clears it.
  Note: Call either this method or `requestDeepLinkDataWithSceneOptions:scene:callback:`, not both. Use this
- one in an app without a scene delegate, in a SwiftUI app and on tvOS.
+ one in an app without a `UIWindowSceneDelegate`, including a SwiftUI app that does not add one, and on
+ tvOS.
  */
 - (void)requestDeepLinkDataWithLaunchOptions:(nullable NSDictionary *)options
                                     callback:(nullable callbackWithParams)callback
