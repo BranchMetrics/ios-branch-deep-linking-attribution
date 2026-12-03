@@ -156,9 +156,10 @@ REQUIRED_V2_EVENT_NOT_NONE = ["idfv"]
 #
 # `/v3/deeplink` shares the open contract because it IS the open payload:
 # BNCRequestFactory.dataForDeepLinkWithURLString: copies
-# dataForRequestOpenWithURLString: and adds `ios_app_link_url`. That extra
-# key is NOT required — it is only set when the resolution was driven by a
-# URL, and captured cold-resolution payloads do not carry it.
+# dataForRequestOpenWithURLString: and adds `ios_app_link_url`, the link URL
+# the request was given. That key is not required here because a
+# `/v3/deeplink` without a link (organic_open) does not carry it; the
+# scenario contracts below require or forbid it.
 REQUIRED_PER_ENDPOINT = {
     "/v3/events/open": {
         "always": REQUIRED_COMMON,
