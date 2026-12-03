@@ -852,7 +852,9 @@ typedef NS_ENUM(NSInteger, BranchResolveStubMode) {
     [self.branch applicationWillResignActive];
     [self waitForIsolationQueue:@"the resign handler to run"];
 
-    [self.branch requestDeepLinkData:kResolvedLinkURL callback:nil];
+    NSUserActivity *activity = [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
+    activity.webpageURL = [NSURL URLWithString:kResolvedLinkURL];
+    [self.branch requestDeepLinkDataWithUserActivity:activity];
     [self drainQueue];
 
     XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint]),
@@ -867,6 +869,33 @@ typedef NS_ENUM(NSInteger, BranchResolveStubMode) {
     XCTAssertEqualObjects([self postedOpenBodies].firstObject[@"link_data"][BRANCH_RESPONSE_KEY_BRANCH_REFERRING_LINK],
                           kResolvedLinkURL,
                           @"The only open must be the link's attributed open.");
+}
+
+// The App Tracking Transparency prompt resigns the app. A link the app resolves itself while the
+// prompt is up must not consume the activation that follows, whose open carries the new
+// opted_in_status.
+- (void)testAppInitiatedResolveBeforeTheActivationKeepsTheActivationOpen {
+    self.stub.deepLinkMode = BranchResolveStubModeLinkPayload;
+
+    [self.branch applicationWillResignActive];
+    [self waitForIsolationQueue:@"the resign handler to run"];
+
+    XCTestExpectation *resolved = [self expectationWithDescription:@"the app's resolve callback"];
+    [self.branch requestDeepLinkData:kResolvedLinkURL callback:^(NSDictionary *params, NSError *error) {
+        [resolved fulfill];
+    }];
+    [self drainQueue];
+    [self waitForExpectations:@[resolved] timeout:5.0];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint]),
+                          @"Precondition: the link must resolve and send its attributed open before the activation.");
+
+    [self.branch applicationDidBecomeActive];
+    [self waitForIsolationQueue:@"the foreground handler to run"];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint, kOpenEndpoint]),
+                          @"The activation after an app-initiated resolve must still send its own open.");
 }
 
 #pragma mark - Opens do not call the deep link callback

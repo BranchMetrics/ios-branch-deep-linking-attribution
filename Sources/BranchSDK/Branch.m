@@ -175,8 +175,8 @@ void ForceCategoriesToLoad(void) {
 // -applicationDidEnterBackground; it does not gate ordering.
 @property (nonatomic, assign) BOOL openSentThisForegroundPeriod;
 
-// Set by -applicationWillResignActive; consumed by the next -applicationDidBecomeActive or by a deep
-// link request made before it.
+// Set by -applicationWillResignActive; consumed by the next -applicationDidBecomeActive or by a link
+// the system delivers before it.
 @property (nonatomic, assign) BOOL resignedSinceActivation;
 
 // Set when an open was requested while attribution was NONE; sent when attribution leaves NONE.
@@ -909,7 +909,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
     // that the legacy handlers and the requestDeepLinkData* convenience methods each enqueue exactly
     // one request. A skiplisted URL is never sent to Branch.
     if (!filtered) {
-        [self requestDeepLinkData:url.absoluteString sceneIdentifier:sceneIdentifier];
+        [self requestDeepLinkDataForDeliveredLink:url.absoluteString sceneIdentifier:sceneIdentifier];
     }
 
     return handled;
@@ -1056,7 +1056,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
     // non-Branch Spotlight identifier, which enqueues a deferred data lookup rather than resolving
     // a link.
     if (!filtered) {
-        [self requestDeepLinkData:[self deepLinkURLStringForUserActivity:userActivity] sceneIdentifier:sceneIdentifier];
+        [self requestDeepLinkDataForDeliveredLink:[self deepLinkURLStringForUserActivity:userActivity] sceneIdentifier:sceneIdentifier];
     }
 
     return handled;
@@ -2237,14 +2237,22 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:sceneIdentifier];
 }
 
+// Resolves branchLink, a link the system delivered to the app, with no callback of its own. A
+// non-empty branchLink first starts a new foreground period if the app has resigned since its last
+// activation.
+- (void)requestDeepLinkDataForDeliveredLink:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier {
+    if (branchLink.length > 0) {
+        [self rearmForegroundPeriodIfResigned];
+    }
+    [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:sceneIdentifier];
+}
+
 // Resolves branchLink. callback receives the result; when it is nil, the handler registered for
 // sceneIdentifier does, or the fallback deep link handler when that scene has none.
 - (void)requestDeepLinkData:(NSString *)branchLink
                    callback:(nullable callbackWithParams)callback
             sceneIdentifier:(nullable NSString *)sceneIdentifier {
     [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"requestDeepLinkData called with branchLink: %@", branchLink] error:nil];
-
-    [self rearmForegroundPeriodIfResigned];
 
     // Same question handleDeepLink: asks, asked before anything is cancelled or enqueued: a URL
     // the skiplist or the host app told us to ignore must not reach /v3/deeplink. It is also
@@ -2364,7 +2372,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     // The URL matched the skiplist. Preferences are recorded, but the URL itself is never sent.
     if (filtered) return;
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:nil];
 }
 
 // Called from the older application:openURL:sourceApplication:annotation:
@@ -2394,7 +2402,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     // than resolving a link.
     NSString *urlStr = [self deepLinkURLStringForUserActivity:userActivity];
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:nil];
 }
 
 // Called from application:didReceiveRemoteNotification:fetchCompletionHandler:
@@ -2413,7 +2421,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
         if (filtered) return;
     }
 
-    [self requestDeepLinkData:urlStr];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:nil];
 }
 
 #pragma mark - Branch SceneDelegate Deep Linking Convenience Methods
@@ -2453,7 +2461,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 
     if (filtered) return;
 
-    [self requestDeepLinkData:context.URL.absoluteString sceneIdentifier:scene.session.persistentIdentifier];
+    [self requestDeepLinkDataForDeliveredLink:context.URL.absoluteString sceneIdentifier:scene.session.persistentIdentifier];
 }
 
 // Called from scene:continueUserActivity:
@@ -2470,7 +2478,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     // than resolving a link.
     NSString *urlStr = [self deepLinkURLStringForUserActivity:userActivity];
 
-    [self requestDeepLinkData:urlStr sceneIdentifier:scene.session.persistentIdentifier];
+    [self requestDeepLinkDataForDeliveredLink:urlStr sceneIdentifier:scene.session.persistentIdentifier];
 }
 
 
