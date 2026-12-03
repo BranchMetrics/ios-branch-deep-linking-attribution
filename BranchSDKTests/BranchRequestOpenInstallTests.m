@@ -4,10 +4,8 @@
 //
 //  Copyright © 2026 Branch, Inc. All rights reserved.
 //
-//  EMT-4027: BranchRequestOpen is only ever constructed through -initWithCallback:, which
-//  hardcodes isInstall:NO, so every install-gated behaviour is unreachable in production.
-//  These tests drive the production construction path (Branch -sendOpen) rather than
-//  instantiating the request directly, because the defect is in the construction.
+//  Tests for the install open built by Branch -sendOpen, which marks the open as an install
+//  when there is no bundle token. The install-gated parts of the open response follow that flag.
 //
 
 #import <XCTest/XCTest.h>
@@ -208,10 +206,8 @@ static NSString * const kClickedLinkPayloadJSON =
 
 #pragma mark - Tests
 
-// getFirstReferringParams is backed by installParams, which is only written when the open
-// knows it is an install. On the 4.0 path it never does, so first-referring attribution is
-// empty for the lifetime of the app.
-- (void)testFirstLaunchOpenWithClickedLinkPopulatesFirstReferringParams {
+// An install open response that carries session data from a clicked link is written to the install params.
+- (void)testFirstLaunchOpenResponseWithSessionDataPopulatesFirstReferringParams {
     [self settleFirstLaunchOpenWithResponse:[self openResponseWithExtras:@{}]];
 
     NSDictionary *firstParams = [self.branch getFirstReferringParams];
@@ -234,8 +230,7 @@ static NSString * const kClickedLinkPayloadJSON =
                   sPostbackFineValues, (long)sRegisterAppCallCount);
 }
 
-// The mirror image: the conversion-value update is explicitly gated on !isInstall, so with
-// isInstall permanently NO it also fires on a first launch, where it must be suppressed.
+// The conversion-value update is gated on !isInstall, so it must not fire on a first launch.
 - (void)testFirstLaunchOpenSuppressesTheOpenOnlyConversionValueUpdate {
     [self settleFirstLaunchOpenWithResponse:[self openResponseWithExtras:@{
         BRANCH_RESPONSE_KEY_INVOKE_REGISTER_APP: @YES,
