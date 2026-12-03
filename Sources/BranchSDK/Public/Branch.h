@@ -438,8 +438,8 @@ extern NSString * __nonnull const BNCSpotlightFeature;
 /**
  Resolves a Branch URL to deep link data, or returns deferred deep link data when `branchLink` is nil.
 
- When called with a non-nil URL, any pending (not yet executing) nil-URL deep link requests are
- cancelled so that only one callback fires per app open.
+ When called with a non-nil URL, cancels every deep link request that has not started yet, so that
+ only one callback fires per app open. A cancelled request's callback is not called.
  A non-nil callback receives this call's result only. A nil callback delivers the result, with a nil
  scene, to the callback of the most recently registered scene that has one, or to the callback
  registered with `requestDeepLinkDataWithLaunchOptions:callback:` when no scene has one.
@@ -540,6 +540,8 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  result of this call, and of `requestDeepLinkDataWithScene:openURLContexts:` and
  `requestDeepLinkDataWithScene:continueUserActivity:` called with the same scene. Each scene keeps its
  own callback, so calling this from several windows does not replace the callback of another window.
+ A link in one scene cancels only that scene's deep link requests that have not started yet, and
+ those from AppDelegate entry points; it does not cancel another scene's.
  A scene's callback is removed when the scene disconnects; passing nil removes it immediately.
  The callback of the most recently registered scene that still has one also receives deep link
  results that have no scene callback, such as a link from an AppDelegate entry point or from a scene
@@ -569,6 +571,8 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when no scene has one.
  Available on iOS and tvOS. On tvOS no scene callback can be registered, so the result goes to the
  callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ A link cancels only this scene's deep link requests that have not started yet, and those from
+ AppDelegate entry points; it does not cancel another scene's.
 
  @param scene The UIScene from `scene:openURLContexts:`.
  @param urlContexts The URL contexts from `scene:openURLContexts:`.
@@ -589,6 +593,8 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  callback registered with `requestDeepLinkDataWithLaunchOptions:callback:` when no scene has one.
  Available on iOS and tvOS. On tvOS no scene callback can be registered, so the result goes to the
  callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`.
+ A link cancels only this scene's deep link requests that have not started yet, and those from
+ AppDelegate entry points; it does not cancel another scene's.
 
  @param scene The UIScene from `scene:continueUserActivity:`.
  @param userActivity The NSUserActivity from `scene:continueUserActivity:`.

@@ -62,7 +62,9 @@ not persisted, so nothing survives a process restart.
 This is what the branch exists for.
 
 `requestDeepLinkData:callback:` cancels pending (not executing) deep-link operations when given a
-non-nil `branchLink`, then enqueues a `BranchRequestDeepLink`, which posts to `/v3/deeplink`.
+non-nil `branchLink`, then enqueues a `BranchRequestDeepLink`, which posts to `/v3/deeplink`. A
+link from a scene entry point cancels only operations from the same scene or from no scene
+(`BranchRequestDeepLink.sceneIdentifier`); a link with no scene cancels all of them.
 
 On response it either calls `sendOpen:skipCallback:YES` (web redirect: attribution is sent, the
 app callback is suppressed), or it fires the app callback and then `sendOpen:skipCallback:NO`.

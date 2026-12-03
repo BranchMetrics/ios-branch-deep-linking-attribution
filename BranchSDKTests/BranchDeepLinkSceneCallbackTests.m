@@ -92,7 +92,8 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
 #pragma mark - Helpers
 
 // Installs a new suspended queue. A suspended, never-started operation must not be cancelled, and
-// enqueueing a link cancels pending deep link requests, so a test that enqueues twice swaps first.
+// enqueueing a link cancels pending deep link requests from the same scene or from no scene, so a
+// test that enqueues twice for one scene swaps first.
 - (void)replaceQueue {
     self.fakeQueue = [BNCServerRequestQueue new];
     self.fakeQueue.operationQueue.suspended = YES;
@@ -108,6 +109,18 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     XCTWaiterResult result = [XCTWaiter waitForExpectations:@[expectation] timeout:15.0];
     XCTAssertEqual(result, XCTWaiterResultCompleted, @"Timed out waiting for the test host app to connect a scene.");
     return [UIApplication sharedApplication].connectedScenes.anyObject;
+}
+
+// Returns the operations on the current queue that carry a BranchRequestDeepLink, in enqueue order.
+- (NSArray<NSOperation *> *)deepLinkOperations {
+    NSMutableArray<NSOperation *> *operations = [NSMutableArray array];
+    for (NSOperation *op in self.fakeQueue.operationQueue.operations) {
+        if (![NSStringFromClass([op class]) isEqualToString:@"BNCServerRequestOperation"]) continue;
+        if ([NSStringFromClass([[op valueForKey:@"request"] class]) isEqualToString:@"BranchRequestDeepLink"]) {
+            [operations addObject:op];
+        }
+    }
+    return operations;
 }
 
 // Returns the single BranchRequestDeepLink on the current queue.
@@ -317,11 +330,13 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     } forSceneIdentifier:@"scene-second"];
 
     [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-first"];
-    BranchRequestDeepLink *firstRequest = [self onlyEnqueuedDeepLinkRequest];
-
-    [self replaceQueue];
     [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-second"];
-    BranchRequestDeepLink *secondRequest = [self onlyEnqueuedDeepLinkRequest];
+
+    NSArray<NSOperation *> *operations = [self deepLinkOperations];
+    XCTAssertEqual(operations.count, (NSUInteger)2);
+    XCTAssertFalse(operations.firstObject.isCancelled);
+    BranchRequestDeepLink *firstRequest = [operations.firstObject valueForKey:@"request"];
+    BranchRequestDeepLink *secondRequest = [operations.lastObject valueForKey:@"request"];
 
     [self completeRequest:firstRequest error:nil expectation:firstCalled];
     XCTAssertEqual(firstCalls, (NSUInteger)1);
@@ -330,6 +345,50 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     [self completeRequest:secondRequest error:nil expectation:secondCalled];
     XCTAssertEqual(firstCalls, (NSUInteger)1);
     XCTAssertEqual(secondCalls, (NSUInteger)1);
+}
+
+#pragma mark - Cancelling pending requests
+
+- (void)testLinkInOneSceneDoesNotCancelAnotherScenesPendingRequest {
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-first"];
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-second"];
+
+    NSArray<NSOperation *> *operations = [self deepLinkOperations];
+    XCTAssertEqual(operations.count, (NSUInteger)2);
+    XCTAssertFalse(operations.firstObject.isCancelled);
+    XCTAssertFalse(operations.lastObject.isCancelled);
+}
+
+- (void)testLinkInSameSceneCancelsThatScenesPendingRequest {
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-first"];
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-first"];
+
+    NSArray<NSOperation *> *operations = [self deepLinkOperations];
+    XCTAssertEqual(operations.count, (NSUInteger)2);
+    XCTAssertTrue(operations.firstObject.isCancelled);
+    XCTAssertFalse(operations.lastObject.isCancelled);
+}
+
+- (void)testSceneLinkCancelsPendingRequestWithoutScene {
+    [self.branch requestDeepLinkDataWithUserActivity:[self universalLinkActivity]];
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-first"];
+
+    NSArray<NSOperation *> *operations = [self deepLinkOperations];
+    XCTAssertEqual(operations.count, (NSUInteger)2);
+    XCTAssertTrue(operations.firstObject.isCancelled);
+    XCTAssertFalse(operations.lastObject.isCancelled);
+}
+
+- (void)testLinkWithoutSceneCancelsEveryScenesPendingRequest {
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-first"];
+    [self.branch continueUserActivity:[self universalLinkActivity] sceneIdentifier:@"scene-second"];
+    [self.branch requestDeepLinkDataWithUserActivity:[self universalLinkActivity]];
+
+    NSArray<NSOperation *> *operations = [self deepLinkOperations];
+    XCTAssertEqual(operations.count, (NSUInteger)3);
+    XCTAssertTrue(operations[0].isCancelled);
+    XCTAssertTrue(operations[1].isCancelled);
+    XCTAssertFalse(operations[2].isCancelled);
 }
 
 - (void)testSecondSceneConnectDoesNotReplaceFirstScenesHandler {

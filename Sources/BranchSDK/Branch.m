@@ -131,6 +131,7 @@ void ForceCategoriesToLoad(void) {
 - (BOOL)hasUnfinishedInitRequest;
 - (BOOL)hasUnfinishedInstallOrOpen;
 - (BOOL)hasUnfinishedDeepLinkRequest;
+- (void)cancelPendingDeepLinkRequestsForSceneIdentifier:(NSString *)sceneIdentifier;
 - (BOOL)hasPendingManualOpen;
 - (NSOperation *)enqueue:(BNCServerRequest *)request afterUnfinishedDeepLinkRequests:(NSOperationQueuePriority)priority;
 @end
@@ -2293,7 +2294,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     }
 
     if (branchLink.length > 0) {
-        [self.requestQueue cancelPendingDeepLinkRequests];
+        [self.requestQueue cancelPendingDeepLinkRequestsForSceneIdentifier:sceneIdentifier];
     }
 
     // Prepare callback block that will be called when the deeplink request completes
@@ -2316,6 +2317,7 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
     deepLinkReq.callback = deepLinkCallback;
     deepLinkReq.urlString = branchLink;
     deepLinkReq.uri = branchLink;
+    deepLinkReq.sceneIdentifier = sceneIdentifier;
     deepLinkReq.traceCallback = bnc_tracingCallback;
 
     [self.requestQueue enqueue:deepLinkReq withPriority:NSOperationQueuePriorityHigh];

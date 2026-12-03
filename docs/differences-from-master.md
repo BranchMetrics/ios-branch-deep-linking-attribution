@@ -35,8 +35,11 @@ Read this before porting anything across the two lines.
    resolving the scene from `BNCInitSessionResponse.sceneIdentifier`. Both are gone here.
    `requestDeepLinkDataWithSceneOptions:scene:callback:` on `Branch` takes the same three-argument
    shape. Each scene entry point captures `scene.session.persistentIdentifier` in that request's
-   completion block, and the scene is looked up in `connectedScenes` on delivery. Nothing about the
-   scene is carried on the request or through the queue. The callback is stored per scene, keyed by
+   completion block, and the scene is looked up in `connectedScenes` on delivery. The request also
+   carries the identifier, only so that a link in one scene cancels that scene's pending
+   `/v3/deeplink` requests and those with no scene, not another scene's. A link with no scene, from
+   an AppDelegate entry point or the app itself, still cancels every pending one. So links that land
+   in two windows at once send two `/v3/deeplink` calls. The callback is stored per scene, keyed by
    the same persistent identifier, so several windows each keep their own; `master` held one
    handler. Results with no scene callback go to the callback of the most recently registered
    scene that still has one, or to the launch-options callback when no scene has one, with a nil
