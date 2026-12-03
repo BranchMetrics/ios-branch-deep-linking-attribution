@@ -224,7 +224,7 @@ class HotUriSchemeWiringTests(unittest.TestCase):
         self.assertIn('validate_l1_logs.py "$post" --scenario warm_uriScheme', step)
         self.assertIn('--pre "$pre" --url "$H2_URL"', step)
         self.assertIn('--scenario warm_uriScheme > /tmp/w2-markers.txt', step)
-        self.assertIn('WARM: "1"', workflow)
+        self.assertIn("HOT_SCENARIO: warm_uriScheme", self._step(workflow, "Capture warm_uriScheme"))
         # Without the capture-outcome check a relaunch caught by the driver would still be validated.
         self.assertIn("steps.w2capture.outcome", step)
 
@@ -643,9 +643,20 @@ class WarmHttpsOnNewIntentContractTests(unittest.TestCase):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("must carry 'randomized_bundle_token'", errors[0])
 
-    def test_the_open_carries_the_delivered_link(self):
-        opens = [e for e in _w1_entries() if e["uri"] == OPEN and "link_data" in e["request"]]
-        self.assertEqual(opens[0]["request"]["link_data"]["~referring_link"], W1_URL)
+    def test_the_delivered_link_passes_the_url_check(self):
+        # --url reads the resolve's universal_link_url and the open's ~referring_link.
+        self.assertEqual(v.assert_delivered_url(_w1_entries(), W1_URL), [])
+
+    def test_another_delivered_link_fails_the_url_check(self):
+        # The resolve and the link-carrying open each fail; the open without link_data is not checked.
+        errors = v.assert_delivered_url(_w1_entries(), OTHER_LINK)
+        self.assertEqual(
+            errors,
+            [
+                f"Expected '/v3/deeplink' to carry the delivered URL {OTHER_LINK}, got {W1_URL!r}.",
+                f"Expected '{OPEN}' to carry the delivered URL {OTHER_LINK}, got {W1_URL!r}.",
+            ],
+        )
 
 
 class WarmHttpsWiringTests(unittest.TestCase):
@@ -666,10 +677,13 @@ class WarmHttpsWiringTests(unittest.TestCase):
 
     def test_the_driver_runs_w1_warm_and_gates_on_markers(self):
         driver = self._read("scripts", "run_h2_hot.sh")
-        self.assertIn('warm_https_onNewIntent) [ "$WARM" = "1" ] || fail', driver)
-        self.assertIn('if [ "$HOT_SCENARIO" != "hot_uriScheme" ]; then', driver)
-        # Only hot_uriScheme reinstalls; W1 keeps the install, so the associated domain stays fetched.
-        self.assertIn('if [ "$HOT_SCENARIO" = "hot_uriScheme" ]; then\n    xcrun simctl uninstall', driver)
+        # A warm_ scenario sets WARM itself, and WARM=1 cannot turn a hot https delivery warm.
+        self.assertIn("warm_uriScheme|warm_https_onNewIntent) WARM=1 ;;", driver)
+        self.assertIn('hot_https_foreground) [ "$WARM" != "1" ] || fail', driver)
+        # Only the Universal Link scenarios gate on the markers inside the driver.
+        self.assertIn("    hot_https_foreground|warm_https_onNewIntent)\n        python3", driver)
+        # Only the scheme scenarios reinstall; W1 keeps the install, so the associated domain stays fetched.
+        self.assertIn("    hot_uriScheme|warm_uriScheme) xcrun simctl uninstall", driver)
 
 def _fixture_bytes(name):
     with open(os.path.join(FIXTURE_DIR, name), "rb") as f:

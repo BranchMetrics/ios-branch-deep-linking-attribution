@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 #
-# hot_uriScheme / hot_https_foreground (and warm_uriScheme) driver for the iOS Branch SDK TestBed.
+# Driver for the iOS Branch SDK TestBed's hot and warm link scenarios: hot_uriScheme,
+# hot_https_foreground, warm_uriScheme and warm_https_onNewIntent.
 #
-# Launches the TestBed, snapshots branchlogs.txt once the launch settles, opens
-# a scheme URL into the foregrounded app with `simctl openurl`, and snapshots
-# again. Validate with:
+# Launches the TestBed and snapshots branchlogs.txt once the launch settles. A warm
+# scenario then sends the app to the background with Preferences and snapshots again.
+# Opens H2_URL, a scheme URL or a Universal Link, with `simctl openurl`, and snapshots
+# again. For hot_https_foreground and warm_https_onNewIntent it then runs
+# check_foreground_markers.py on the two snapshots. Validate with:
 #
 #   validate_l1_logs.py "$OUTPUT_DIR/wire-hot_uriScheme.post.txt" \
 #       --scenario hot_uriScheme --pre "$OUTPUT_DIR/wire-hot_uriScheme.pre.txt"
@@ -20,12 +23,12 @@
 #   SETTLE_S           - seconds the log must stay unchanged (default 10)
 #   SETTLE_MAX_S       - give up settling after this many seconds (default 120)
 #   OPENURL_MAX_S      - retry budget for LaunchServices error 115 (default 120)
-#   HOT_SCENARIO       - hot_uriScheme, hot_https_foreground or warm_https_onNewIntent
-#                        (default hot_uriScheme); warm_https_onNewIntent needs WARM=1
+#   HOT_SCENARIO       - hot_uriScheme (default), hot_https_foreground, warm_uriScheme or
+#                        warm_https_onNewIntent; a warm_ scenario backgrounds the app first
 #   H2_URL             - URL to deliver (default branchtest://open?scenario=H2)
-#   WARM               - 1 backgrounds the app with Preferences before the pre
-#                        snapshot (warm_uriScheme)
-#   CAPTURE_NAME       - snapshot file prefix (default wire-hot_uriScheme)
+#   WARM               - 1 with hot_uriScheme selects warm_uriScheme, as older callers
+#                        do; refused with hot_https_foreground
+#   CAPTURE_NAME       - snapshot file prefix (default wire-<HOT_SCENARIO>)
 
 set -euo pipefail
 
@@ -41,7 +44,6 @@ OPENURL_MAX_S="${OPENURL_MAX_S:-120}"
 H2_URL="${H2_URL:-branchtest://open?scenario=H2}"
 WARM="${WARM:-}"
 HOT_SCENARIO="${HOT_SCENARIO:-hot_uriScheme}"
-CAPTURE_NAME="${CAPTURE_NAME:-wire-$HOT_SCENARIO}"
 
 # The consent SpringBoard otherwise asks for on the first `simctl openurl` of the scheme.
 APPROVAL_DOMAIN="com.apple.launchservices.schemeapproval"
@@ -50,10 +52,12 @@ APPROVAL_KEY="com.apple.CoreSimulator.CoreSimulatorBridge-->${H2_URL%%:*}"
 fail() { echo "ERROR: $*"; exit 1; }
 
 case "$HOT_SCENARIO" in
-    hot_uriScheme|hot_https_foreground) ;;
-    warm_https_onNewIntent) [ "$WARM" = "1" ] || fail "warm_https_onNewIntent needs WARM=1" ;;
-    *) fail "unknown HOT_SCENARIO: $HOT_SCENARIO (expected hot_uriScheme, hot_https_foreground or warm_https_onNewIntent)" ;;
+    hot_uriScheme) [ "$WARM" != "1" ] || HOT_SCENARIO=warm_uriScheme ;;
+    hot_https_foreground) [ "$WARM" != "1" ] || fail "hot_https_foreground delivers into a foregrounded app; WARM=1 is for the warm scenarios" ;;
+    warm_uriScheme|warm_https_onNewIntent) WARM=1 ;;
+    *) fail "unknown HOT_SCENARIO: $HOT_SCENARIO (expected hot_uriScheme, hot_https_foreground, warm_uriScheme or warm_https_onNewIntent)" ;;
 esac
+CAPTURE_NAME="${CAPTURE_NAME:-wire-$HOT_SCENARIO}"
 
 # 1. Device on exactly H2_EXPECT_RUNTIME. The same name can exist on several runtimes.
 selection=$(xcrun simctl list devices available -j | python3 -c '
@@ -88,9 +92,9 @@ apps=("$DERIVED_DATA_DIR"/Build/Products/*-iphonesimulator/Branch-TestBed.app)
 shopt -u nullglob
 [ "${#apps[@]}" -eq 1 ] || fail "expected one Branch-TestBed.app under $DERIVED_DATA_DIR/Build/Products, found ${#apps[@]}"
 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
-if [ "$HOT_SCENARIO" = "hot_uriScheme" ]; then
-    xcrun simctl uninstall "$udid" "$BUNDLE_ID" 2>/dev/null || true
-fi
+case "$HOT_SCENARIO" in
+    hot_uriScheme|warm_uriScheme) xcrun simctl uninstall "$udid" "$BUNDLE_ID" 2>/dev/null || true ;;
+esac
 xcrun simctl install "$udid" "${apps[0]}"
 
 log_path() {
@@ -202,6 +206,7 @@ post_pid=$(app_pid)
 echo "pid unchanged"
 
 # 9. Universal Link scenarios only: gate on the TestBed's lifecycle markers.
-if [ "$HOT_SCENARIO" != "hot_uriScheme" ]; then
-    python3 "$(dirname "$0")/check_foreground_markers.py" "$post" --pre "$pre" --scenario "$HOT_SCENARIO"
-fi
+case "$HOT_SCENARIO" in
+    hot_https_foreground|warm_https_onNewIntent)
+        python3 "$(dirname "$0")/check_foreground_markers.py" "$post" --pre "$pre" --scenario "$HOT_SCENARIO" ;;
+esac

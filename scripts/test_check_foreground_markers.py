@@ -194,7 +194,9 @@ class WarmHttpsMarkerTests(unittest.TestCase):
             _fixture_bytes("hot_https_foreground_markers.post.txt"),
         )
         self.assertEqual(code, 1)
+        self.assertEqual(len(failed), 2, output)
         self.assertIn("'applicationDidEnterBackground'", failed[0])
+        self.assertIn("'applicationDidBecomeActive' marker after delivery, found 0", failed[1])
 
 
 class HotHttpsForegroundMarkerTests(unittest.TestCase):

@@ -1,6 +1,5 @@
 """
-Foreground receipt for hot_uriScheme and hot_https_foreground, read from TestBed
-lifecycle markers.
+Checks the TestBed's lifecycle markers around a hot or warm link delivery.
 
 One `/v3/events/open` on the delivery delta does not prove the app stayed
 foreground: a transition whose foreground open was suppressed also sends one.

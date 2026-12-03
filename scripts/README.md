@@ -107,10 +107,11 @@ python3 scripts/validate_l1_logs.py /tmp/n4/wire-late_userActivity.txt --scenari
 # checked locally only: a GitHub runner sends the link to Safari (EMT-4446).
 # The driver keeps the install, so the associated domain stays fetched, and
 # exits with the lifecycle-marker check.
-WARM=1 HOT_SCENARIO=warm_https_onNewIntent H2_EXPECT_RUNTIME=iOS-18-5 \
+HOT_SCENARIO=warm_https_onNewIntent H2_EXPECT_RUNTIME=iOS-18-5 \
 H2_URL=https://bnctestbed.app.link/7HTLJ2jXi3b OUTPUT_DIR=/tmp/w1 ./scripts/run_h2_hot.sh
 python3 scripts/validate_l1_logs.py /tmp/w1/wire-warm_https_onNewIntent.post.txt \
-  --scenario warm_https_onNewIntent --pre /tmp/w1/wire-warm_https_onNewIntent.pre.txt
+  --scenario warm_https_onNewIntent --pre /tmp/w1/wire-warm_https_onNewIntent.pre.txt \
+  --url https://bnctestbed.app.link/7HTLJ2jXi3b
 ```
 
 The TestBed makes one launch call, `requestDeepLinkDataWithSceneOptions:scene:callback:`

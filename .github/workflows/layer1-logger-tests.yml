@@ -347,8 +347,7 @@ jobs:
           OUTPUT_DIR: /tmp/w2
           H2_EXPECT_RUNTIME: iOS-18-5
           H2_URL: branchtest://open?scenario=W2
-          WARM: "1"
-          CAPTURE_NAME: wire-warm_uriScheme
+          HOT_SCENARIO: warm_uriScheme
         run: |
           # Same reason as the hot step: a stale marker disarms this gate.
           rm -f /tmp/w2-runtime-missing
