@@ -264,7 +264,7 @@ SCENARIO_CONTRACTS = {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 1},
         "order": (("/v3/deeplink", "/v3/events/open"),),
         "fields": {
-            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0},
+            "/v3/deeplink": {"universal_link_url": 0, "external_intent_uri": 0, "ios_app_link_url": 0},
             "/v3/events/open": {"link_data": 0, "randomized_bundle_token": 1},
         },
     },
@@ -274,12 +274,13 @@ SCENARIO_CONTRACTS = {
     # endpoints are counted, so other traffic such as link creation is outside
     # this contract. The /v3/deeplink carries none of NONE_DEEPLINK_ABSENT and
     # does carry tracking_disabled, which -addDefaultRequestDataToJSON: sets at
-    # NONE.
+    # NONE. It must also carry `ios_app_link_url`, which BNCRequestFactory sets
+    # whenever a URL reaches the request, so a launch at NONE with no link fails.
     "attribution_none": {
         "counts": {"/v3/deeplink": 1, "/v3/events/open": 0},
         "order": (),
         "fields": {
-            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1},
+            "/v3/deeplink": {**dict.fromkeys(NONE_DEEPLINK_ABSENT, 0), "tracking_disabled": 1, "ios_app_link_url": 1},
         },
     },
     # cold_https: a Universal Link delivered into a freshly launched

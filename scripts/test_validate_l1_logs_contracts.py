@@ -346,6 +346,17 @@ class OrganicOpenContractTests(unittest.TestCase):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("No '/v3/deeplink' request may carry 'universal_link_url'", errors[0])
 
+    def test_a_deeplink_carrying_ios_app_link_url_fails(self):
+        # The SDK sets ios_app_link_url whenever a URL reaches the /v3/deeplink.
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "organic_open.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/deeplink":
+                entry["request"]["ios_app_link_url"] = "https://bnctestbed.app.link/7HTLJ2jXi3b"
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("organic_open"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("No '/v3/deeplink' request may carry 'ios_app_link_url'", errors[0])
+
     def test_the_install_run_fails(self):
         # A first launch has no token yet; organic_open is an open on an installed app.
         errors = _validate("install.txt", "organic_open")
@@ -403,7 +414,8 @@ class NegativeScenarioWiringTests(unittest.TestCase):
 
     def test_the_testbed_sets_the_level_before_the_launch_call(self):
         app_delegate = self._read("Branch-TestBed", "Branch-TestBed", "AppDelegate.m")
-        launch = app_delegate.split("didFinishLaunchingWithOptions:", 1)[1].split("\n}\n", 1)[0]
+        launch = app_delegate.split("didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {", 1)[1]
+        launch = launch.split("\n}\n", 1)[0]
         # In didFinishLaunching, so it runs before the scene delegate's launch call.
         self.assertIn("[self applyTestAttributionLevel];", launch)
         hook = app_delegate.split("- (void)applyTestAttributionLevel {", 1)[1].split("\n}\n", 1)[0]

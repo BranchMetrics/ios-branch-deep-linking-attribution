@@ -378,6 +378,20 @@ class AttributionNoneContractTests(unittest.TestCase):
         self.assertIn("must not be captured", errors[0])
         self.assertIn("/v3/events/open", errors[0])
 
+    def test_a_launch_at_none_without_a_link_fails(self):
+        # The same two counts as a launch at NONE with no link: only the URL on the
+        # /v3/deeplink tells them apart.
+        entries = v.parse_branch_logs(os.path.join(FIXTURE_DIR, "attribution_none.txt"))
+        for entry in entries:
+            if entry["uri"] == "/v3/deeplink":
+                del entry["request"]["ios_app_link_url"]
+        with redirect_stdout(io.StringIO()):
+            errors = v.validate_entries(entries, v.contract_for("attribution_none"))
+        self.assertEqual(
+            errors,
+            ["Expected 1 of the '/v3/deeplink' request(s) to carry 'ios_app_link_url', but 0 of 1 did."],
+        )
+
     def test_the_old_global_rule_would_have_failed_this_correct_capture(self):
         # The retired MANDATORY_ENDPOINT required an open in every capture.
         # install still does, and attribution_none's capture is correct without
