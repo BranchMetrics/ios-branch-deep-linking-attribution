@@ -625,6 +625,15 @@ def minutes(run):
         return None
 
 
+def run_text(run):
+    """'Run <start time> (<n> min)', or an empty string when the run has no start time."""
+    started = local_time(run.get("started"))
+    if not started:
+        return ""
+    mins = minutes(run)
+    return f"Run {started}" + (f" ({mins} min)" if mins is not None else "")
+
+
 def headline(results):
     parts = []
     if results["scenarios"]:
@@ -864,8 +873,7 @@ class Page:
 
     def meta(self, results):
         run = results.get("run", {})
-        mins = minutes(run)
-        parts = [f"Run {html.escape(local_time(run.get('started')))}" + (f" ({mins} min)" if mins is not None else "")]
+        parts = [html.escape(run_text(run))] if run_text(run) else []
         code = code_text(results)
         if code:
             parts.append(html.escape(code))
@@ -897,8 +905,7 @@ def md_cell(text):
 def markdown(results):
     platform = results.get("platform", "")
     run = results.get("run", {})
-    mins = minutes(run)
-    meta = [f"Run {local_time(run.get('started'))}" + (f" ({mins} min)" if mins is not None else "")]
+    meta = [run_text(run)] if run_text(run) else []
     code = results.get("code", {})
     if code.get("commit"):
         meta.append(f"commit `{code['commit'][:8]}`" + (f" on `{code['ref']}`" if code.get("ref") else ""))
