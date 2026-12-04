@@ -150,7 +150,7 @@ fi
 if runs warm_uriScheme; then
     scenario warm_uriScheme
     step "L1: capture warm_uriScheme" w2-driver.txt env OUTPUT_DIR="$OUT/w2" H2_EXPECT_RUNTIME="$SIM_RUNTIME" \
-        H2_URL='branchtest://open?scenario=W2' WARM=1 CAPTURE_NAME=wire-warm_uriScheme ./scripts/run_h2_hot.sh
+        H2_URL='branchtest://open?scenario=W2' HOT_SCENARIO=warm_uriScheme ./scripts/run_h2_hot.sh
 fi
 if want no_stickiness; then
     scenario no_stickiness
@@ -160,7 +160,7 @@ fi
 if runs warm_https_onNewIntent; then
     scenario warm_https_onNewIntent
     step "L1: capture warm_https_onNewIntent" w1-driver.txt env OUTPUT_DIR="$OUT/w1" H2_EXPECT_RUNTIME="$SIM_RUNTIME" \
-        WARM=1 HOT_SCENARIO=warm_https_onNewIntent H2_URL="$LINK" ./scripts/run_h2_hot.sh
+        HOT_SCENARIO=warm_https_onNewIntent H2_URL="$LINK" ./scripts/run_h2_hot.sh
 fi
 if runs hot_https_foreground; then
     scenario hot_https_foreground
@@ -178,16 +178,13 @@ validate() {
     [ -f "$OUT/$capture" ] || return 0
     step "L1: validate $name" "validate-$name.txt" python3 scripts/validate_l1_logs.py "$OUT/$capture" --scenario "$name" "$@"
 }
-# --url for a Universal Link scenario, when this tree's validator reads universal_link_url.
-link_url=()
-python3 scripts/validate_l1_logs.py --help 2>/dev/null | grep -q universal_link_url && link_url=(--url "$LINK")
 validate install wire-install.txt
 validate cold_firstInstall wire-cold_firstInstall.txt
 validate cold_https wire-cold_https.txt
 validate cold_uriScheme c2/wire-cold_uriScheme.txt --url 'branchtest://open?l1_scenario=cold_uriScheme'
 validate organic_open n1/wire-organic_open.txt
 validate attribution_none n3/wire-attribution_none.txt
-validate late_userActivity n4/wire-late_userActivity.txt ${link_url[@]+"${link_url[@]}"}
+validate late_userActivity n4/wire-late_userActivity.txt --url "$LINK"
 for pair in hot_uriScheme:h2:H2 warm_uriScheme:w2:W2; do
     name="${pair%%:*}" dir="$(echo "$pair" | cut -d: -f2)" id="${pair##*:}"
     validate "$name" "$dir/wire-$name.post.txt" --pre "$OUT/$dir/wire-$name.pre.txt" --url "branchtest://open?scenario=$id"
@@ -199,9 +196,9 @@ for pair in hot_uriScheme:h2:H2 warm_uriScheme:w2:W2; do
     fi
 done
 validate warm_https_onNewIntent w1/wire-warm_https_onNewIntent.post.txt --pre "$OUT/w1/wire-warm_https_onNewIntent.pre.txt" \
-    ${link_url[@]+"${link_url[@]}"}
+    --url "$LINK"
 validate hot_https_foreground h1/wire-hot_https_foreground.post.txt --pre "$OUT/h1/wire-hot_https_foreground.pre.txt" \
-    ${link_url[@]+"${link_url[@]}"}
+    --url "$LINK"
 
 xcrun simctl shutdown "$SIM_UDID" 2>/dev/null || true
 note ""
