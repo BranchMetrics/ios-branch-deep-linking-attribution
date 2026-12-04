@@ -21,11 +21,12 @@ Results file format, schema "branch-sdk-test-results/1":
   suites       list of {"name", "kind", "result", "passed", "failed", "skipped", "seconds", "detail",
                "failures", "report": {"label", "href"}, "gate"}; "gate": false keeps a suite that does not gate a
                merge out of the overall result
-  scenarios    list of {"id", "names", "result", "requests": [{"label", "counts"}], "asserts", "checks",
+  scenarios    list of {"id", "names", "result", "reason", "requests": [{"label", "counts"}], "asserts", "checks",
                "failures", "evidence": [{"label", "href"}],
                "wire": [{"label", "rows": [{"request", "check", "expected", "actual", "result"}],
                          "logs": [{"request", "url", "attempts", "sent", "status", "received"}]}],
-               "screenshots": [{"label", "href"}]}; empty when the run has no test plan scenarios
+               "screenshots": [{"label", "href"}]}; "reason" says why a scenario that did not run did not run,
+               or is ""; empty when the run has no test plan scenarios
   tables       list of {"title", "rows": [{"name", "result", "requests", "failures"}]}
   steps        list of {"name", "rc", "seconds", "log"}: every step of the run, in order; kept for tools, not shown
 A result is "pass", "fail" or "not run". A "wire" row's result is "pass", "fail", "warn" for link_data
@@ -74,8 +75,9 @@ FOLD_ROWS = 60
 LINK_FIELDS = ["universal_link_url", "external_intent_uri", "android_app_link_url", "link_identifier", "link_click_id",
                "spotlight_identifier", "link_data"]
 # Request and response fields whose values a log shows. Every other value shows as REDACTED, so device
-# identifiers, keys, addresses and timestamps stay out of a report that may be uploaded (EMT-4364). Link data
-# (link_data, a response's data) and instrumentation show whole, except IDENTIFIER_FIELDS.
+# identifiers, keys, addresses and the request's own timestamps stay out of a report that may be uploaded
+# (EMT-4364). Link data (link_data, a response's data) and instrumentation show whole, except IDENTIFIER_FIELDS,
+# so a link's own values such as +click_timestamp, +link_click_id and ~id show.
 LOG_FIELDS = SHOWN_FIELDS | set(LINK_FIELDS) | {
     "ios_app_link_url", "os", "os_version", "os_version_android", "brand", "model", "sdk", "app_version", "build",
     "ios_bundle_id", "language", "country", "locale", "connection_type", "cpu_type", "screen_width", "screen_height",
@@ -646,7 +648,12 @@ def headline(results):
             parts.append(f"{s['name']}: {s['passed']}/{s['passed'] + (s.get('failed') or 0) + (s.get('skipped') or 0)}{gate}")
         else:
             parts.append(f"{s['name']}: {s['result']}")
-    return " · ".join(parts)
+    return " · ".join(parts) or "No test results were found in this run"
+
+
+def result_text(item):
+    """A scenario's result, with the reason when it did not run and the run gave one."""
+    return item["result"] + (f": {item['reason']}" if item["result"] == "not run" and item.get("reason") else "")
 
 
 def counts_text(counts):
@@ -739,6 +746,8 @@ class Page:
 
     def scenario_cell(self, item):
         out = [self.pill(item["result"]), self.requests(item)]
+        if item["result"] == "not run" and item.get("reason"):
+            out.append(f"<div class='small'>{html.escape(item['reason'])}</div>")
         labels = {req.get("label") for req in item.get("requests", [])}
         if item.get("names") and item["names"] != [plan_row(item["id"])["name"]] and not set(item["names"]) <= labels:
             out.append("<div class='small'>" + ", ".join(f"<code>{html.escape(n)}</code>" for n in item["names"]) + "</div>")
@@ -803,7 +812,8 @@ class Page:
                 f"<figure><a href='{html.escape(self.href(results, s['href']))}'><img loading='lazy' "
                 f"src='{html.escape(self.href(results, s['href']))}' alt='{html.escape(s['label'])}'></a>"
                 f"<figcaption>{html.escape(s['label'])}</figcaption></figure>" for s in item.get("screenshots", []))
-            body = []
+            body = [f"<div class='small'>Not run: {html.escape(item['reason'])}</div>"] \
+                if item["result"] == "not run" and item.get("reason") else []
             for block in item.get("wire", []):
                 if block.get("label"):
                     body.append(f"<h4>{html.escape(block['label'])}</h4>")
@@ -913,7 +923,8 @@ def markdown(results):
         meta.append(f"tree `{code['tree'][:8]}`")
     if run.get("url"):
         meta.append(f"[workflow run]({run['url']})")
-    out = [f"# {results['title']}", "", f"**{overall(results).upper()}**. {headline(results)}.", "", " · ".join(meta), ""]
+    out = [f"# {results['title']}", "", f"**{overall(results).upper()}**. {headline(results)}.", ""] + \
+        ([" · ".join(meta), ""] if meta else [])
     if results.get("environment"):
         out += ["**Environment**", ""] + [f"- {item}" for item in results["environment"]] + [""]
     by_id = {s["id"]: s for s in results["scenarios"]}
@@ -930,8 +941,9 @@ def markdown(results):
                 continue
             reqs = "; ".join((f"{q['label']}: " if q.get("label") else "") + counts_text(q.get("counts"))
                              for q in s.get("requests", []))
-            out.append(f"| {sid} | {title} | {s['result']} | {reqs} |")
-    out += ([""] if out[-1] else []) + ["## Suites", "", "| Suite | Result | Tests |", "| --- | --- | --- |"]
+            out.append(f"| {sid} | {title} | {md_cell(result_text(s))} | {reqs} |")
+    if results["suites"] or results.get("tables"):
+        out += ([""] if out[-1] else []) + ["## Suites", "", "| Suite | Result | Tests |", "| --- | --- | --- |"]
     for s in results["suites"]:
         count = f"{s['passed']}/{s['passed'] + (s.get('failed') or 0) + (s.get('skipped') or 0)}" if s.get("passed") is not None else ""
         gate = "" if s.get("gate", True) else " (not a merge gate)"

@@ -275,7 +275,10 @@ to the /v3/deeplink before it, which the capture logs. Link fields
 and flags show their values; device identifiers, keys, addresses and
 timestamps show only whether they are present. Under each table, the request
 and response logs show every request's body and the response logged for it,
-with device identifiers, keys, addresses and timestamps redacted. When the run folder has
+with device identifiers, keys, addresses and the request's own timestamps
+redacted. Link data and each response's `data` show whole apart from device
+identifiers, including the link's `+click_timestamp`, `+link_click_id` and
+`~id`. When the run folder has
 `screenshots/<scenario>.png`, the report shows it next to the table.
 
 `results_report.py` renders one run's `results.json` as HTML and Markdown, and

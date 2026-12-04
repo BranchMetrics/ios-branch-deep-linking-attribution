@@ -9,16 +9,21 @@ job's environment.
 
 The run folder holds any of:
   SUMMARY.txt              a header of "key: value" lines (HEAD, tree under test, xcode, unit sim, L1 sim,
-                           started), then one line per step, "<name>  rc=<exit code>  <seconds>s  <output
-                           file>", then "finished: <time>". SUMMARY-*.txt files add steps run later.
+                           started, job status), then one line per step, "<name>  rc=<exit code>  <seconds>s
+                           <output file>", then "finished: <time>". SUMMARY-*.txt files add steps run later.
+                           "job status" is the workflow job's status when the report step ran.
   unit.xcresult            the BranchSDKTests result bundle, read with xcresulttool
   unit-tests.txt           the xcodebuild output, read only when there is no result bundle
   validator-tests.txt      the output of python3 -m unittest discover -s scripts -p "test_*.py"
   validate-<scenario>.txt  the output of validate_l1_logs.py for that scenario
   markers-<scenario>.txt   the output of check_foreground_markers.py for that scenario
   <id>-driver.txt          the output of a scenario's capture step, such as ns-driver.txt
+  not-run-<scenario>.txt   why the workflow did not run that scenario
   wire-*.txt, <id>/wire-*  the captures, named as .github/workflows/layer1-logger-tests.yml names them
   screenshots/<name>.png   the simulator's screen at the end of the scenario named <name>
+
+In a GitHub Actions job, every step and scenario of the L1 wire gate must run or have a not-run-<scenario>.txt,
+or the gate fails. Elsewhere only the gate's setup steps must run.
 
 Usage: python3 scripts/collect_results.py <run dir> [--validator-dir DIR] [--l1-simulator NAME] [--out BASE]
   --validator-dir  scripts folder of the tested tree, whose validate_l1_logs.py holds the contracts the
@@ -94,6 +99,14 @@ DELIVERED_URLS = {"cold_uriScheme": "branchtest://open?l1_scenario=cold_uriSchem
 # Steps of layer1-logger-tests.yml that set up the gate, by the name the run gave them.
 GATE_SETUP = ["L1: vendor guard (git grep)", "L1: build TestBed for testing", "L1: associated-domains entitlement",
               "L1: [TestHook] literal in binary"]
+# Why a GitHub Actions job does not run the scenarios marked "local only".
+LOCAL_ONLY_REASON = ("a GitHub runner sends a Universal Link to Safari instead of the TestBed, so only a local run "
+                     "checks it (EMT-4446)")
+# The start of the gate's failure line for steps that did not run, by the job's status.
+NOT_RAN = {"cancelled": "The job was cancelled, and these did not run", "failure": "A step failed, and these did not run"}
+# The failure line for a job that did not succeed when nothing in the report failed, by the job's status.
+JOB_FAILED = {"cancelled": "The job was cancelled before every step ran.",
+              "failure": "A step this report does not cover failed; see the job's log."}
 
 
 def read(path):
@@ -274,6 +287,10 @@ def unit_suite(run_dir, steps_by_log):
                            for k in ("startTime", "finishTime") if summary.get(k)]
         return suite
     executed = re.findall(r"Executed (\d+) tests?, with (\d+) failures", read(os.path.join(run_dir, "unit-tests.txt")))
+    if not executed and step and step["rc"] != "0":
+        suite.update(result="fail", passed=None,
+                     failures=[f"xcodebuild test exited {step['rc']} and left no result bundle; see the job's log"])
+        return suite
     if not executed:
         suite.update(result="not run", passed=None)
         return suite
@@ -313,10 +330,15 @@ def main():
     files = os.listdir(run_dir)
     ran_l1 = any(n.startswith(("validate-", "wire-", "markers-")) or n.endswith("-driver.txt") for n in files) or \
         any(s["name"].startswith("L1: ") for s in steps)
+    env = os.environ
+    in_actions = env.get("GITHUB_ACTIONS") == "true"
+    job = header.get("job status", "")
 
     scenarios = []
     for sid, name, capture, pre, validate, other, capture_step, where, extra in SCENARIOS:
         result, checks, failures = judge(run_dir, steps_by_log, validate, other, capture_step)
+        reason = read(os.path.join(run_dir, f"not-run-{name}.txt")).strip() or \
+            (LOCAL_ONLY_REASON if in_actions and where == "local only" else "")
         evidence = [{"label": label, "href": path} for label, path in
                     (("capture", capture), ("snapshot before the delivery", pre), ("validator output", validate),
                      ("check output", other if other != capture_step else None), ("capture step output", capture_step))
@@ -326,6 +348,7 @@ def main():
         shot = os.path.join("screenshots", f"{name}.png")
         scenarios.append({
             "id": sid, "names": [name], "result": result, "where": where,
+            "reason": reason if result == "not run" else "",
             "requests": [{"label": label, "counts": request_counts(entries)}],
             "asserts": (results_report.describe_contract(contracts[name]) if name in contracts else []) + extra,
             "checks": checks, "failures": failures, "evidence": evidence,
@@ -345,15 +368,25 @@ def main():
                       "failures": install_failures,
                       "requests": [{"label": "", "counts": request_counts(parsed(validator, run_dir, "wire-install.txt", None))}]})
     in_workflow = [s for s in scenarios if s.pop("where") == "CI gate"]
-    gate_items = in_workflow + gate_rows + [{"result": "pass" if s["rc"] == "0" else "fail"} for s in steps
-                                            if s["name"].startswith("L1: validator self-tests")]
+    self_tests = [s for s in steps if s["name"].startswith("L1: validator self-tests")]
+    self_test_result = ("fail" if any(s["rc"] != "0" for s in self_tests) else "pass") if self_tests else "not run"
+    # (label, item, whether it must run in every run) for each item of the gate, in the workflow's order.
+    labelled = [(row["name"], row, True) for row in gate_rows[:-1]] + [("install", gate_rows[-1], False)] + \
+        [(f"{s['id']} {s['names'][0]}", s, False) for s in in_workflow] + \
+        [("validator self-tests", {"result": self_test_result}, False)]
+    gate_items = [item for _, item, _ in labelled]
     _, gate_failed, gate_not_run = results_report.tally(gate_items)
+    missing = [label for label, item, always in labelled if item["result"] == "not run" and not item.get("reason")
+               and (in_actions or always)]
     suites = []
-    if os.path.isdir(os.path.join(run_dir, "unit.xcresult")) or "unit-tests.txt" in files:
+    if os.path.isdir(os.path.join(run_dir, "unit.xcresult")) or "unit-tests.txt" in files or \
+            "unit-tests.txt" in steps_by_log:
         suites.append(unit_suite(run_dir, steps_by_log))
     if ran_l1:
         suites.append({"name": "L1 wire gate", "kind": "CI gate", "passed": None,
-                       "result": "fail" if gate_failed else ("not run" if gate_not_run == len(gate_items) else "pass"),
+                       "result": "fail" if gate_failed or missing else
+                       ("not run" if gate_not_run == len(gate_items) else "pass"),
+                       "failures": [f"{NOT_RAN.get(job, 'These did not run')}: {', '.join(missing)}"] if missing else [],
                        "detail": "layer1-logger-tests.yml"})
     if "validator-tests.txt" in files:
         suites.append(unittest_suite(run_dir, "validator-tests.txt", "L1 validator self-tests", "Self-tests"))
@@ -372,8 +405,6 @@ def main():
             environment.append(f"{label}: simulator \"{sim['name']}\", iOS {sim['os'].replace('-', '.')}")
     tree = re.search(r"[0-9a-f]{40}", header.get("tree under test (git write-tree of the index)", "") or "")
     finished = re.search(r"^finished:\s*(\S+)", read(os.path.join(run_dir, "SUMMARY.txt")), re.M)
-    env = os.environ
-    in_actions = env.get("GITHUB_ACTIONS") == "true"
     commit = env.get("GITHUB_SHA", "") if in_actions else (re.findall(r"^[0-9a-f]{40}", header.get("HEAD", "")) or [""])[0]
     ref = (env.get("GITHUB_HEAD_REF") or env.get("GITHUB_REF_NAME", "")) if in_actions else ""
     url = (f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
@@ -397,6 +428,9 @@ def main():
         "tables": [{"title": "Also in the L1 wire gate", "rows": gate_rows}] if ran_l1 else [],
         "steps": steps,
     }
+    if job and job != "success" and results_report.overall(results) != "fail":
+        suites.append({"name": "Workflow job", "kind": "CI job", "result": "fail", "passed": None,
+                       "detail": f"job status: {job}", "failures": [JOB_FAILED.get(job, f"The job's status was {job}.")]})
     with open(os.path.join(run_dir, "results.json"), "w") as f:
         json.dump(results, f, indent=2)
     out = args.out or os.path.join(run_dir, "report")

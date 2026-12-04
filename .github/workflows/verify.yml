@@ -28,6 +28,7 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v6
       - name: Run unit tests
+        id: unit
         run: |
           echo "branch=${{ github.ref }}" >> $GITHUB_OUTPUT
           ./scripts/getSimulator
@@ -44,10 +45,18 @@ jobs:
       - name: Report the results
         id: report
         if: always()
+        continue-on-error: true
         run: |
           R="$RUNNER_TEMP/unit-results"
           mkdir -p "$R"
-          echo "xcode: $(xcodebuild -version | tr '\n' ' ')" > "$R/SUMMARY.txt"
+          {
+            echo "xcode: $(xcodebuild -version | tr '\n' ' ')"
+            echo "job status: ${{ job.status }}"
+            case "${{ steps.unit.outcome }}" in
+              success) echo "Unit tests: xcodebuild test  rc=0  0s  unit-tests.txt" ;;
+              failure) echo "Unit tests: xcodebuild test  rc=1  0s  unit-tests.txt" ;;
+            esac
+          } > "$R/SUMMARY.txt"
           python3 scripts/collect_results.py "$R" --out "$R/report"
           cat "$R/report.md" >> "$GITHUB_STEP_SUMMARY"
 

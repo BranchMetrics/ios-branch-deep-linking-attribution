@@ -67,11 +67,19 @@ The `verify` job in `verify.yml` and the `validate-wire-logs` job in `layer1-log
 end with a "Report the results" step. It writes the job's report into the run summary, on the run's
 page, and uploads it as an artifact: `unit-test-report` from `verify`, `l1-report` from the L1 gate.
 The artifact holds `report.html`, `report.md` (the same text as the run summary) and `results.json`,
-and the L1 gate's also holds a screenshot of each scenario. The Xcode 27 preview jobs write no report.
+and the L1 gate's also holds a screenshot of each scenario. A pull request from a fork gets the L1 run
+summary but not `l1-report`, as with the job's other uploads. The Xcode 27 preview jobs write no report.
 
 Each L1 scenario gets a table of the requests it sent, with each check its contract makes, and under
-it the request and response logs. Device identifiers, keys, addresses and timestamps are redacted.
-The raw captures and the validator output stay on the runner.
+it the request and response logs. Device identifiers, keys, addresses and the request's own timestamps
+show as `<redacted>`. Link data and each response's `data` show whole apart from device identifiers, so
+a link's `+click_timestamp`, `+link_click_id` and `~id` show. The raw captures and the validator output
+stay on the runner.
+
+A job that failed or was cancelled never reports PASS. In a workflow run, a step or scenario of the L1
+gate that did not run fails the gate, unless the workflow wrote why: a runner with no simulator on the
+pinned runtime, or a no_stickiness process the runner killed. The report shows that reason next to the
+scenario.
 
 W1 and H1 show as not run in a workflow run: a GitHub runner sends a Universal Link to Safari instead
 of the TestBed (EMT-4446), so the workflow does not run them. They run locally.
