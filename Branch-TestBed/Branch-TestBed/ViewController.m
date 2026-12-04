@@ -138,9 +138,9 @@ bool hasSetPartnerParams = false;
     }
 
 #if DEBUG
-    CGFloat footerHeight = 172;
+    CGFloat footerHeight = 118;
 #else
-    CGFloat footerHeight = 120;
+    CGFloat footerHeight = 64;
 #endif
     UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width, footerHeight)];
 
@@ -151,18 +151,11 @@ bool hasSetPartnerParams = false;
     notificationButton.accessibilityIdentifier = kTestBedBtnNotificationSend;
     [footerView addSubview:notificationButton];
 
-    UIButton *pluginButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    pluginButton.frame = CGRectMake(20, 64, footerView.frame.size.width - 40, 44);
-    [pluginButton setTitle:@"Simulate Plugin Notify Init" forState:UIControlStateNormal];
-    [pluginButton addTarget:self action:@selector(pluginNotifyInit:) forControlEvents:UIControlEventTouchUpInside];
-    pluginButton.accessibilityIdentifier = kTestBedBtnPluginNotifyInit;
-    [footerView addSubview:pluginButton];
-
 #if DEBUG
     // A debug-only control so a Spotlight cold-launch repro has something to index. Not part of
     // the release UI; see -indexOnSpotlightButtonTouchUpInside: below.
     UIButton *spotlightIndexButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    spotlightIndexButton.frame = CGRectMake(20, 118, footerView.frame.size.width - 40, 44);
+    spotlightIndexButton.frame = CGRectMake(20, 64, footerView.frame.size.width - 40, 44);
     [spotlightIndexButton setTitle:@"Index on Spotlight (Debug)" forState:UIControlStateNormal];
     [spotlightIndexButton addTarget:self action:@selector(indexOnSpotlightButtonTouchUpInside:) forControlEvents:UIControlEventTouchUpInside];
     spotlightIndexButton.accessibilityIdentifier = kTestBedBtnIndexOnSpotlight;
@@ -410,7 +403,7 @@ bool hasSetPartnerParams = false;
 
 
 - (IBAction)simulateContentAccessButtonTouchUpInsideButtonTouchUpInside:(id)sender {
-    [self.branchUniversalObject registerView];
+    [[BranchEvent standardEvent:BranchStandardEventViewItem withContentItem:self.branchUniversalObject] logEvent];
     [self showAlert:@"Content Access Registered" withDescription:@""];
 }
 
@@ -525,7 +518,7 @@ bool hasSetPartnerParams = false;
 
 - (IBAction) openBranchLinkInApp:(id)sender {
     NSURL *URL = [NSURL URLWithString:@"https://bnctestbed.app.link/izPBY2xCqF"];
-    [[Branch sharedInstance] handleDeepLink:URL];
+    [[Branch sharedInstance] requestDeepLinkDataWithURL:URL];
 }
 
 #pragma mark - Commerce Events
@@ -803,7 +796,7 @@ bool hasSetPartnerParams = false;
     self.branchUniversalObject.contentMetadata.customMetadata[@"deeplink_text"] =
     @"This link was generated for Spotlight registration";
     self.branchUniversalObject.locallyIndex = YES;
-    [self.branchUniversalObject registerViewWithCallback:^(NSDictionary * _Nullable params, NSError * _Nullable error) {
+    [self.branchUniversalObject listOnSpotlightWithCallback:^(NSString * _Nullable url, NSError * _Nullable error) {
         NSLog(@"Link was registered and is locally indexed.");
         if (error == nil) {
             [self showAlert:@"Registered Link With Spotlight" withDescription:@""];
@@ -1085,11 +1078,6 @@ static inline void BNCPerformBlockOnMainThread(void (^ block)(void)) {
             [center addNotificationRequest:request withCompletionHandler:nil];
         }
     }];
-}
-
-- (IBAction)pluginNotifyInit:(id)sender {
-    [[Branch sharedInstance] notifyNativeToInit];
-    [self showAlert:@"notifyNativeToInit called" withDescription:@"The SDK should now complete initialization."];
 }
 
 @end

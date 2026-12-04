@@ -103,7 +103,9 @@ locks; never call them on the main thread.
 - **`cancelPendingDeepLinkRequests` only cancels operations that are not executing.** One already
   in flight still delivers its callback.
 - **`getLatestReferringParams` reads `sessionParams`; `getFirstReferringParams` reads
-  `installParams`**, written once on the first-ever install response.
+  `installParams`**, written from the first clicked-link `/v3/deeplink` response before the
+  install open returns a bundle token. The install open's `/v3/events/open` response has no
+  `data`.
 - **Categories must be force-loaded, but not by the function that looks like it does it.** Static
   linking strips ObjC categories, so each exposes a no-op `BNCForce…CategoryToLoad` symbol. What
   registers them is `__attribute__((constructor))` on the private-header declaration, present on
