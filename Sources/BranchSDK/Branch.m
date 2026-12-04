@@ -2239,10 +2239,12 @@ static inline void BNCPerformBlockOnMainThreadSync(dispatch_block_t block) {
 }
 
 // Resolves branchLink, a link the system delivered to the app, with no callback of its own. A
-// non-empty branchLink first starts a new foreground period if the app has resigned since its last
-// activation.
+// non-empty branchLink delivered while the app is not in the background first starts a new
+// foreground period if the app has resigned since its last activation.
 - (void)requestDeepLinkDataForDeliveredLink:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier {
-    if (branchLink.length > 0) {
+    Class UIApplicationClass = NSClassFromString(@"UIApplication");
+    UIApplication *application = self.application ?: [UIApplicationClass sharedApplication];
+    if (branchLink.length > 0 && application.applicationState != UIApplicationStateBackground) {
         [self rearmForegroundPeriodIfResigned];
     }
     [self requestDeepLinkData:branchLink callback:nil sceneIdentifier:sceneIdentifier];
