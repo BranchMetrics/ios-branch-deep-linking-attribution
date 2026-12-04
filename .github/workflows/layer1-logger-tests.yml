@@ -262,6 +262,82 @@ jobs:
           fi
           [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
 
+      # organic_open: the TestBed relaunched with no link on a device that
+      # already has the app; the same driver as cold_uriScheme, without a URL.
+      - name: Capture organic_open
+        id: n1capture
+        continue-on-error: true
+        env:
+          DERIVED_DATA_DIR: ./DerivedData
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          BUNDLE_ID: io.branch.sdk.Branch-TestBed
+          OUTPUT_DIR: /tmp/n1
+          COLD_EXPECT_RUNTIME: iOS-18-5
+          CAPTURE_NAME: wire-organic_open
+        run: |
+          echo organic_open > "$RUNNER_TEMP/l1-scenario"
+          # Same reason as the hot step below: a stale marker disarms this gate.
+          rm -f /tmp/n1-runtime-missing
+          rc=0
+          ./scripts/run_cold_launch.sh > /tmp/n1-driver.txt 2>&1 || rc=$?
+          grep -E '^(RUNTIME=|settled after |installed: |process ended$|launched with arguments: |ERROR: )' /tmp/n1-driver.txt || true
+          if grep -q '^ERROR: no available .* on runtime ' /tmp/n1-driver.txt; then
+            touch /tmp/n1-runtime-missing
+          fi
+          [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
+
+      # attribution_none: the same relaunch at consumer-protection level NONE,
+      # with a link (-testAttributionLevel, -testDeepLinkURL).
+      - name: Capture attribution_none
+        id: n3capture
+        continue-on-error: true
+        env:
+          DERIVED_DATA_DIR: ./DerivedData
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          BUNDLE_ID: io.branch.sdk.Branch-TestBed
+          OUTPUT_DIR: /tmp/n3
+          COLD_EXPECT_RUNTIME: iOS-18-5
+          CAPTURE_NAME: wire-attribution_none
+          COLD_LAUNCH_ARGS: -testAttributionLevel NONE -testDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b
+        run: |
+          echo attribution_none > "$RUNNER_TEMP/l1-scenario"
+          # Same reason as the hot step below: a stale marker disarms this gate.
+          rm -f /tmp/n3-runtime-missing
+          rc=0
+          ./scripts/run_cold_launch.sh > /tmp/n3-driver.txt 2>&1 || rc=$?
+          grep -E '^(RUNTIME=|settled after |installed: |process ended$|launched with arguments: |ERROR: )' /tmp/n3-driver.txt || true
+          if grep -q '^ERROR: no available .* on runtime ' /tmp/n3-driver.txt; then
+            touch /tmp/n3-runtime-missing
+          fi
+          [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
+
+      # late_userActivity: a relaunch with no link, then the link's activity
+      # delivered through the scene delegate once the launch's open completed
+      # (-testLateDeepLinkURL). The driver checks one continueUserActivity marker.
+      - name: Capture late_userActivity
+        id: n4capture
+        continue-on-error: true
+        env:
+          DERIVED_DATA_DIR: ./DerivedData
+          SIM_NAME: ${{ steps.sim.outputs.name }}
+          BUNDLE_ID: io.branch.sdk.Branch-TestBed
+          OUTPUT_DIR: /tmp/n4
+          COLD_EXPECT_RUNTIME: iOS-18-5
+          CAPTURE_NAME: wire-late_userActivity
+          COLD_LAUNCH_ARGS: -testLateDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b
+          COLD_EXPECT_MARKER: continueUserActivity
+        run: |
+          echo late_userActivity > "$RUNNER_TEMP/l1-scenario"
+          # Same reason as the hot step below: a stale marker disarms this gate.
+          rm -f /tmp/n4-runtime-missing
+          rc=0
+          ./scripts/run_cold_launch.sh > /tmp/n4-driver.txt 2>&1 || rc=$?
+          grep -E '^(RUNTIME=|settled after |installed: |process ended$|launched with arguments: |continueUserActivity markers: |ERROR: )' /tmp/n4-driver.txt || true
+          if grep -q '^ERROR: no available .* on runtime ' /tmp/n4-driver.txt; then
+            touch /tmp/n4-runtime-missing
+          fi
+          [ "$rc" -eq 0 ] || { echo "ERROR: driver exited $rc"; exit "$rc"; }
+
       # hot_uriScheme on the same device. The driver reinstalls the TestBed,
       # so the install capture above is already copied out. Only receipt lines
       # are printed; the captures stay in /tmp/h2 and are never uploaded.
@@ -300,8 +376,7 @@ jobs:
           OUTPUT_DIR: /tmp/w2
           H2_EXPECT_RUNTIME: iOS-18-5
           H2_URL: branchtest://open?scenario=W2
-          WARM: "1"
-          CAPTURE_NAME: wire-warm_uriScheme
+          HOT_SCENARIO: warm_uriScheme
         run: |
           echo warm_uriScheme > "$RUNNER_TEMP/l1-scenario"
           # Same reason as the hot step: a stale marker disarms this gate.
@@ -403,6 +478,88 @@ jobs:
             | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/c2-output.txt
           if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/c2-output.txt; then
             echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/c2-output.txt
+          fi
+          exit "$rc"
+
+      # The N1 contract on the relaunch's whole capture.
+      - name: Validate organic_open
+        id: n1
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: /tmp/n1
+        run: |
+          tag="[organic_open]"
+          # Same carve-out as the hot step: the marker means the image, not the SDK.
+          if [ -f /tmp/n1-runtime-missing ]; then
+            echo "$tag not run: no simulator on the expected runtime" | tee /tmp/n1-output.txt
+            exit 0
+          fi
+          if [ "${{ steps.n1capture.outcome }}" != "success" ]; then
+            echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/n1-output.txt
+            exit 1
+          fi
+          rc=0
+          python3 scripts/validate_l1_logs.py "$OUTPUT_DIR/wire-organic_open.txt" --scenario organic_open \
+            > /tmp/n1-validate.txt 2>&1 || rc=1
+          grep -E '^(FAILED:|--- VALIDATION)' /tmp/n1-validate.txt \
+            | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/n1-output.txt
+          if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/n1-output.txt; then
+            echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/n1-output.txt
+          fi
+          exit "$rc"
+
+      # The N3 contract on the NONE relaunch's whole capture.
+      - name: Validate attribution_none
+        id: n3
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: /tmp/n3
+        run: |
+          tag="[attribution_none]"
+          # Same carve-out as the hot step: the marker means the image, not the SDK.
+          if [ -f /tmp/n3-runtime-missing ]; then
+            echo "$tag not run: no simulator on the expected runtime" | tee /tmp/n3-output.txt
+            exit 0
+          fi
+          if [ "${{ steps.n3capture.outcome }}" != "success" ]; then
+            echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/n3-output.txt
+            exit 1
+          fi
+          rc=0
+          python3 scripts/validate_l1_logs.py "$OUTPUT_DIR/wire-attribution_none.txt" --scenario attribution_none \
+            > /tmp/n3-validate.txt 2>&1 || rc=1
+          grep -E '^(FAILED:|--- VALIDATION)' /tmp/n3-validate.txt \
+            | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/n3-output.txt
+          if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/n3-output.txt; then
+            echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/n3-output.txt
+          fi
+          exit "$rc"
+
+      # The N4 contract on the late delivery's whole capture.
+      - name: Validate late_userActivity
+        id: n4
+        continue-on-error: true
+        env:
+          OUTPUT_DIR: /tmp/n4
+          LATE_URL: https://bnctestbed.app.link/7HTLJ2jXi3b
+        run: |
+          tag="[late_userActivity]"
+          # Same carve-out as the hot step: the marker means the image, not the SDK.
+          if [ -f /tmp/n4-runtime-missing ]; then
+            echo "$tag not run: no simulator on the expected runtime" | tee /tmp/n4-output.txt
+            exit 0
+          fi
+          if [ "${{ steps.n4capture.outcome }}" != "success" ]; then
+            echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/n4-output.txt
+            exit 1
+          fi
+          rc=0
+          python3 scripts/validate_l1_logs.py "$OUTPUT_DIR/wire-late_userActivity.txt" --scenario late_userActivity \
+            --url "$LATE_URL" > /tmp/n4-validate.txt 2>&1 || rc=1
+          grep -E '^(FAILED:|--- VALIDATION)' /tmp/n4-validate.txt \
+            | sed "s/^FAILED: /FAILED: $tag /" | tee /tmp/n4-output.txt
+          if [ "$rc" -ne 0 ] && ! grep -q '^FAILED:' /tmp/n4-output.txt; then
+            echo "FAILED: $tag the validator exited without a verdict" | tee -a /tmp/n4-output.txt
           fi
           exit "$rc"
 
@@ -524,11 +681,12 @@ jobs:
             printf '%s  rc=%s  0s  %s\n' "$1" "$rc" "$3"
           }
           cp wire-install.txt wire-cold_firstInstall.txt wire-cold_https.txt "$R/" 2>/dev/null || true
-          for d in c2 h2 w2; do
+          for d in c2 n1 n3 n4 h2 w2; do
             if [ -d "/tmp/$d" ]; then cp -R "/tmp/$d" "$R/$d"; fi
             if [ ! -f "/tmp/$d-runtime-missing" ]; then cp "/tmp/$d-driver.txt" "$R/" 2>/dev/null || true; fi
           done
-          for pair in c2:cold_uriScheme h2:hot_uriScheme w2:warm_uriScheme; do
+          for pair in c2:cold_uriScheme n1:organic_open n3:attribution_none n4:late_userActivity \
+                      h2:hot_uriScheme w2:warm_uriScheme; do
             cp "/tmp/${pair%%:*}-validate.txt" "$R/validate-${pair#*:}.txt" 2>/dev/null || true
             cp "/tmp/${pair%%:*}-markers.txt" "$R/markers-${pair#*:}.txt" 2>/dev/null || true
           done
@@ -548,6 +706,9 @@ jobs:
             step "L1: capture cold_firstInstall" "${{ steps.c3capture.outcome }}" capture-cold_firstInstall.log
             step "L1: capture cold_https" "${{ steps.c1capture.outcome }}" capture-cold_https.log
             if [ ! -f /tmp/c2-runtime-missing ]; then step "L1: capture cold_uriScheme" "${{ steps.c2capture.outcome }}" c2-driver.txt; fi
+            if [ ! -f /tmp/n1-runtime-missing ]; then step "L1: capture organic_open" "${{ steps.n1capture.outcome }}" n1-driver.txt; fi
+            if [ ! -f /tmp/n3-runtime-missing ]; then step "L1: capture attribution_none" "${{ steps.n3capture.outcome }}" n3-driver.txt; fi
+            if [ ! -f /tmp/n4-runtime-missing ]; then step "L1: capture late_userActivity" "${{ steps.n4capture.outcome }}" n4-driver.txt; fi
             if [ ! -f /tmp/h2-runtime-missing ]; then step "L1: capture hot_uriScheme" "${{ steps.h2capture.outcome }}" h2-driver.txt; fi
             if [ ! -f /tmp/w2-runtime-missing ]; then step "L1: capture warm_uriScheme" "${{ steps.w2capture.outcome }}" w2-driver.txt; fi
             if [ -n "$ns" ] && [ "$ns" != "not_run" ]; then
@@ -593,6 +754,18 @@ jobs:
       # uploads nothing.
       - name: Fail the job if cold_uriScheme failed
         if: steps.c2.outcome == 'failure'
+        run: exit 1
+
+      - name: Fail the job if organic_open failed
+        if: steps.n1.outcome == 'failure'
+        run: exit 1
+
+      - name: Fail the job if attribution_none failed
+        if: steps.n3.outcome == 'failure'
+        run: exit 1
+
+      - name: Fail the job if late_userActivity failed
+        if: steps.n4.outcome == 'failure'
         run: exit 1
 
       - name: Fail the job if hot_uriScheme failed
