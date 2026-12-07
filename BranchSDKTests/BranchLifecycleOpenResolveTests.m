@@ -952,35 +952,35 @@ typedef NS_ENUM(NSInteger, BranchResolveStubMode) {
                           @"The activation after an app-initiated resolve must still send its own open.");
 }
 
-#pragma mark - Opens do not call the deep link callback
+#pragma mark - The foreground open calls the deep link callback
 
-// Installs a stored deep link handler that counts its invocations, and restores the original after the test.
-- (NSMutableArray<NSDictionary *> *)installCountingDeepLinkHandler {
+- (void)testForegroundOpenCallsTheStoredDeepLinkHandlerWithNilScene {
     id savedHandler = [self.branch valueForKey:@"deepLinkHandler"];
     __weak Branch *weakBranch = self.branch;
     [self addTeardownBlock:^{
         [weakBranch setValue:savedHandler forKey:@"deepLinkHandler"];
     }];
 
-    NSMutableArray<NSDictionary *> *deliveries = [NSMutableArray array];
+    XCTestExpectation *called = [self expectationWithDescription:@"stored handler called for the foreground open"];
+    __block NSUInteger calls = 0;
+    __block BOOL sceneWasNil = NO;
+    __block NSError *receivedError = nil;
     [self.branch setValue:^(NSDictionary *params, NSError *error, UIScene *scene) {
-        @synchronized (deliveries) {
-            [deliveries addObject:params ?: @{}];
-        }
+        calls++;
+        sceneWasNil = (scene == nil);
+        receivedError = error;
+        [called fulfill];
     } forKey:@"deepLinkHandler"];
-    return deliveries;
-}
-
-- (void)testForegroundOpenDoesNotCallTheStoredDeepLinkHandler {
-    NSMutableArray<NSDictionary *> *deliveries = [self installCountingDeepLinkHandler];
 
     [self foregroundWithoutResign];
     [self drainQueue];
 
     XCTAssertEqualObjects([self postedEndpoints], @[kOpenEndpoint],
                           @"Precondition: the activation must send its unattributed open.");
-    XCTAssertEqual(deliveries.count, (NSUInteger)0,
-                   @"An open must not call the stored deep link handler.");
+    [self waitForExpectations:@[called] timeout:5.0];
+    XCTAssertEqual(calls, (NSUInteger)1, @"The foreground open must call the stored deep link handler once.");
+    XCTAssertTrue(sceneWasNil, @"An open has no scene, so the handler must receive a nil scene.");
+    XCTAssertNil(receivedError);
 }
 
 @end

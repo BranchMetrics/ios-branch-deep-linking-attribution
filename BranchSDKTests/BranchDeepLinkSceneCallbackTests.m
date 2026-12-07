@@ -17,12 +17,14 @@
 #import "BNCPreferenceHelper.h"
 #import "BNCServerRequestQueue.h"
 #import "BranchRequestDeepLink.h"
+#import "BranchRequestOpen.h"
 
 @interface Branch (SceneCallbackTest)
 + (void)resetInitializationGuardForTesting;
 - (void)setSceneDeepLinkHandler:(callbackWithParamsAndScene)handler forSceneIdentifier:(NSString *)sceneIdentifier;
 - (callbackWithParamsAndScene)fallbackDeepLinkHandler;
 - (void)requestDeepLinkDataForDeliveredLink:(NSString *)branchLink sceneIdentifier:(NSString *)sceneIdentifier;
+- (BranchRequestOpen *)openRequestCallingHandler:(BOOL)callHandler;
 @end
 
 @interface BNCServerRequestQueue (SceneCallbackTest)
@@ -419,6 +421,39 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
 
     XCTAssertTrue(sceneWasNil);
     XCTAssertFalse(firstHandlerCalled);
+}
+
+- (void)testForegroundOpenGoesToLatestSceneHandlerWithNilScene {
+    __block BOOL firstHandlerCalled = NO;
+    __block BOOL sceneWasNil = NO;
+    XCTestExpectation *called = [self expectationWithDescription:@"latest scene handler called for the open"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        firstHandlerCalled = YES;
+    } forSceneIdentifier:@"scene-first"];
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        sceneWasNil = (callbackScene == nil);
+        [called fulfill];
+    } forSceneIdentifier:@"scene-second"];
+
+    BranchRequestOpen *open = [self.branch openRequestCallingHandler:YES];
+    open.callback(YES, nil);
+    [self waitForExpectations:@[called] timeout:5.0];
+
+    XCTAssertTrue(sceneWasNil);
+    XCTAssertFalse(firstHandlerCalled);
+}
+
+- (void)testOpenNotFromForegroundCallsNoHandler {
+    __block BOOL handlerCalled = NO;
+    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
+        handlerCalled = YES;
+    } forSceneIdentifier:@"scene-first"];
+
+    BranchRequestOpen *open = [self.branch openRequestCallingHandler:NO];
+    open.callback(YES, nil);
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+
+    XCTAssertFalse(handlerCalled);
 }
 
 - (void)testNilHandlerRemovesOnlyThatScene {

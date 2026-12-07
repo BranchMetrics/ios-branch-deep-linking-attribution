@@ -50,15 +50,14 @@ Read this before porting anything across the two lines.
    `requestDeepLinkDataWithScene:continueUserActivity:` and
    `requestDeepLinkDataWithScene:openURLContexts:` on `Branch`, available on iOS and tvOS. The
    scene-connect method stays iOS-only.
-10. **Opens do not call the stored deep link callback.** On `master`, the callback passed to
-    `initSessionWithLaunchOptions:andRegisterDeepLinkHandler:` runs again on every foreground,
-    because each foreground re-inits the session. Earlier betas on this line kept that: the
-    automatic foreground open called the launch-options callback with `getLatestReferringParams`.
-    Here no open calls it, neither the foreground open nor a manual `sendOpen`. The callback, and
-    each scene's callback, runs only for a deep link result (`/v3/deeplink`), from whichever entry
-    point delivered the link. An app that treated the callback as "session started" on each
-    foreground gets nothing and no error. It should observe
-    `UIApplicationDidBecomeActiveNotification` or the scene's own lifecycle instead.
+10. **The automatic foreground open calls the stored deep link callback.** On `master`, the
+    callback passed to `initSessionWithLaunchOptions:andRegisterDeepLinkHandler:` runs again on
+    every foreground, because each foreground re-inits the session. This line keeps that: the
+    automatic foreground open calls it with `getLatestReferringParams` (or `@{}` and the error).
+    An open has no scene, so it goes where other results with no scene callback go: the most
+    recently registered scene callback, or the launch-options callback when no scene has one, with
+    a nil scene. No other open calls it: not the attributed open that follows a resolved link, not
+    the organic open after a no-link resolve, and not a manual `sendOpen`.
 
 ## How the session state came out
 

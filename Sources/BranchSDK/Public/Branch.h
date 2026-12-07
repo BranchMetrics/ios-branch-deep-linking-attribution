@@ -934,9 +934,8 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  Convenience overload for `application:didFinishLaunchingWithOptions:`.
 
  Extracts the Branch URL from `launchOptions` and calls `requestDeepLinkData:callback:` with it.
- The callback is stored and invoked for this launch and for every later deep link result in the
- process, whichever entry point delivers the link. Opens, including the open sent on foreground, do
- not invoke it. A later call replaces it.
+ The callback is stored and invoked for this launch, for every later deep link result and for every
+ app foreground in the process, whichever entry point delivers the link. A later call replaces it.
  Note: Call either this method or `requestDeepLinkDataWithSceneOptions:scene:callback:`, not both. Use this
  one in an app without a `UIWindowSceneDelegate`, including a SwiftUI app that does not add one, and on
  tvOS.
@@ -1018,13 +1017,12 @@ extern NSString * __nonnull const BNCSpotlightFeature;
  A link in one scene cancels only that scene's deep link requests that have not started yet, and
  those from AppDelegate entry points; it does not cancel another scene's.
  A scene's callback is removed when the scene disconnects.
- The callback of the most recently registered scene that still has one also receives deep link
- results that have no scene callback, such as a link from an AppDelegate entry point or from a scene
- that is no longer connected. When no scene has a callback, those results go to the callback
- registered with `requestDeepLinkDataWithLaunchOptions:callback:`. The callback's `scene` argument
- is the connected scene whose link produced the result when the callback belongs to that scene, and
- nil for results that have no scene callback. Opens, including the open sent on foreground, do not
- invoke any callback.
+ The callback of the most recently registered scene that still has one also receives results that
+ have no scene callback: a link from an AppDelegate entry point or from a scene that is no longer
+ connected, and the open sent on each app foreground. When no scene has a callback, those results go
+ to the callback registered with `requestDeepLinkDataWithLaunchOptions:callback:`. The callback's
+ `scene` argument is the connected scene whose link produced the result when the callback belongs to
+ that scene, and nil for results that have no scene callback.
 
  Note: Call either this method or `requestDeepLinkDataWithLaunchOptions:callback:`, not both. Use this one
  in an app with a `UIWindowSceneDelegate`.
