@@ -68,7 +68,7 @@
         NSLog(@"[TestHook] Delivering synthetic requestDeepLinkDataWithSceneOptions:scene:callback: (cold): %@", urlString);
         [[Branch sharedInstance] requestDeepLinkDataWithSceneOptions:fakeOptions
                                                                 scene:scene
-                                                             callback:^(NSDictionary *params, NSError *error) {
+                                                             callback:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
             NSLog(@"[TestHook] Cold Spotlight callback params: %@ error: %@", params, error);
         }];
     } fallbackAfter:10.0];

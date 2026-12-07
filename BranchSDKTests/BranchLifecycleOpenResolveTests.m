@@ -26,6 +26,7 @@
 + (void)resetInitializationGuardForTesting;
 - (void)applicationDidBecomeActive;
 - (void)applicationWillResignActive;
+- (void)applicationDidEnterBackground;
 @end
 
 @interface BNCServerRequestQueue (LifecycleOpenResolveTest)
@@ -138,6 +139,17 @@ typedef NS_ENUM(NSInteger, BranchResolveStubMode) {
 - (void)branch:(Branch *)branch willStartSessionWithURL:(NSURL *)url {
     self.willStartSessionCalled = YES;
 }
+@end
+
+#pragma mark - Application stub
+
+// Stands in for UIApplication through Branch's application property, so a test can set the
+// application state the SDK reads.
+@interface BranchLifecycleStubApplication : NSObject
+@property (nonatomic, assign) UIApplicationState applicationState;
+@end
+
+@implementation BranchLifecycleStubApplication
 @end
 
 #pragma mark - Tests
@@ -433,6 +445,18 @@ typedef NS_ENUM(NSInteger, BranchResolveStubMode) {
 
     [self.branch applicationDidBecomeActive];
     [self waitForIsolationQueue:@"the foreground handler to run"];
+}
+
+// Installs a stub as Branch's application and removes it after the test.
+- (BranchLifecycleStubApplication *)installStubApplication {
+    BranchLifecycleStubApplication *application = [BranchLifecycleStubApplication new];
+    application.applicationState = UIApplicationStateActive;
+    [self.branch setValue:application forKey:@"application"];
+    __weak Branch *weakBranch = self.branch;
+    [self addTeardownBlock:^{
+        [weakBranch setValue:nil forKey:@"application"];
+    }];
+    return application;
 }
 
 // The first activation of a launch, which has no resign before it.
@@ -837,6 +861,126 @@ typedef NS_ENUM(NSInteger, BranchResolveStubMode) {
 
     XCTAssertEqualObjects([self postedEndpoints], @[kDeepLinkEndpoint],
                           @"No open may reach the wire once the re-read observes automatic open tracking disabled.");
+}
+
+#pragma mark - Warm link before activation
+
+// iPadOS delivers a warm link through scene:continueUserActivity: before the app is active again.
+// The link's attributed open belongs to the activation that follows, so that activation must not
+// re-arm and send a second, unattributed open.
+- (void)testWarmLinkResolvedBeforeTheActivationSendsOneOpen {
+    self.stub.deepLinkMode = BranchResolveStubModeLinkPayload;
+    BranchLifecycleStubApplication *application = [self installStubApplication];
+
+    [self.branch applicationWillResignActive];
+    [self waitForIsolationQueue:@"the resign handler to run"];
+
+    // A warm link arrives while the app is coming back to the foreground, not yet active.
+    application.applicationState = UIApplicationStateInactive;
+
+    NSUserActivity *activity = [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
+    activity.webpageURL = [NSURL URLWithString:kResolvedLinkURL];
+    [self.branch requestDeepLinkDataWithUserActivity:activity];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint]),
+                          @"Precondition: the link must resolve and send its attributed open before the activation.");
+
+    [self.branch applicationDidBecomeActive];
+    [self waitForIsolationQueue:@"the foreground handler to run"];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint]),
+                          @"The activation after a warm link must not send a second open.");
+    XCTAssertEqualObjects([self postedOpenBodies].firstObject[@"link_data"][BRANCH_RESPONSE_KEY_BRANCH_REFERRING_LINK],
+                          kResolvedLinkURL,
+                          @"The only open must be the link's attributed open.");
+}
+
+// A content-available push reaches requestDeepLinkDataWithUserInfo: while the app is in the
+// background. Its attributed open belongs to no foreground period, so the next activation must
+// still send its own open.
+- (void)testLinkDeliveredWhileBackgroundedKeepsTheNextActivationOpen {
+    self.stub.deepLinkMode = BranchResolveStubModeLinkPayload;
+    BranchLifecycleStubApplication *application = [self installStubApplication];
+
+    [self.branch applicationWillResignActive];
+    [self waitForIsolationQueue:@"the resign handler to run"];
+    application.applicationState = UIApplicationStateBackground;
+    [self.branch applicationDidEnterBackground];
+    [self waitForIsolationQueue:@"the background handler to run"];
+
+    [self.branch requestDeepLinkDataWithUserInfo:@{ @"branch" : kResolvedLinkURL }];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint]),
+                          @"Precondition: the pushed link must resolve and send its attributed open while backgrounded.");
+
+    application.applicationState = UIApplicationStateActive;
+    [self.branch applicationDidBecomeActive];
+    [self waitForIsolationQueue:@"the foreground handler to run"];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint, kOpenEndpoint]),
+                          @"The activation after a link delivered in the background must still send its own open.");
+}
+
+// The App Tracking Transparency prompt resigns the app. A link the app resolves itself while the
+// prompt is up must not consume the activation that follows, whose open carries the new
+// opted_in_status.
+- (void)testAppInitiatedResolveBeforeTheActivationKeepsTheActivationOpen {
+    self.stub.deepLinkMode = BranchResolveStubModeLinkPayload;
+
+    [self.branch applicationWillResignActive];
+    [self waitForIsolationQueue:@"the resign handler to run"];
+
+    XCTestExpectation *resolved = [self expectationWithDescription:@"the app's resolve callback"];
+    [self.branch requestDeepLinkData:kResolvedLinkURL callback:^(NSDictionary *params, NSError *error) {
+        [resolved fulfill];
+    }];
+    [self drainQueue];
+    [self waitForExpectations:@[resolved] timeout:5.0];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint]),
+                          @"Precondition: the link must resolve and send its attributed open before the activation.");
+
+    [self.branch applicationDidBecomeActive];
+    [self waitForIsolationQueue:@"the foreground handler to run"];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], (@[kDeepLinkEndpoint, kOpenEndpoint, kOpenEndpoint]),
+                          @"The activation after an app-initiated resolve must still send its own open.");
+}
+
+#pragma mark - The foreground open calls the deep link callback
+
+- (void)testForegroundOpenCallsTheStoredDeepLinkHandlerWithNilScene {
+    id savedHandler = [self.branch valueForKey:@"deepLinkHandler"];
+    __weak Branch *weakBranch = self.branch;
+    [self addTeardownBlock:^{
+        [weakBranch setValue:savedHandler forKey:@"deepLinkHandler"];
+    }];
+
+    XCTestExpectation *called = [self expectationWithDescription:@"stored handler called for the foreground open"];
+    __block NSUInteger calls = 0;
+    __block BOOL sceneWasNil = NO;
+    __block NSError *receivedError = nil;
+    [self.branch setValue:^(NSDictionary *params, NSError *error, UIScene *scene) {
+        calls++;
+        sceneWasNil = (scene == nil);
+        receivedError = error;
+        [called fulfill];
+    } forKey:@"deepLinkHandler"];
+
+    [self foregroundWithoutResign];
+    [self drainQueue];
+
+    XCTAssertEqualObjects([self postedEndpoints], @[kOpenEndpoint],
+                          @"Precondition: the activation must send its unattributed open.");
+    [self waitForExpectations:@[called] timeout:5.0];
+    XCTAssertEqual(calls, (NSUInteger)1, @"The foreground open must call the stored deep link handler once.");
+    XCTAssertTrue(sceneWasNil, @"An open has no scene, so the handler must receive a nil scene.");
+    XCTAssertNil(receivedError);
 }
 
 @end
