@@ -75,7 +75,7 @@ final class BranchSwiftNameTests: XCTestCase {
     #if !os(tvOS)
     /// `requestDeepLinkDataWithSceneOptions:scene:callback:` → `requestDeepLinkData(sceneOptions:scene:callback:)`
     func testSwiftNameRequestDeepLinkDataSceneOptionsSceneCallback() {
-        let method: (UIScene.ConnectionOptions?, UIScene, @escaping ([AnyHashable: Any]?, Error?) -> Void) -> Void =
+        let method: (UIScene.ConnectionOptions?, UIScene, @escaping ([AnyHashable: Any]?, Error?, UIScene?) -> Void) -> Void =
             branch.requestDeepLinkData(sceneOptions:scene:callback:)
         _ = method
 
@@ -214,8 +214,8 @@ final class BranchSwiftNameTests: XCTestCase {
         #if !os(tvOS)
         // scene(_:willConnectTo:options:)
         func willConnect(scene: UIScene, connectionOptions: UIScene.ConnectionOptions) {
-            Branch.sharedInstance()?.requestDeepLinkData(sceneOptions: connectionOptions, scene: scene) { params, error in
-                _ = (params, error)
+            Branch.sharedInstance()?.requestDeepLinkData(sceneOptions: connectionOptions, scene: scene) { params, error, scene in
+                _ = (params, error, scene)
             }
         }
 

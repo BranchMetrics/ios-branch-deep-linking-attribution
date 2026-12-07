@@ -59,20 +59,17 @@ NS_ASSUME_NONNULL_BEGIN
 #if !TARGET_OS_TV
 - (void)requestDeepLinkDataWithSceneOptions:(nullable UISceneConnectionOptions *)connectionOptions
                                       scene:(UIScene *)scene
-                                   callback:(callbackWithParams)callback
-    API_AVAILABLE(ios(13.0), macCatalyst(13.1))
+                                   callback:(callbackWithParamsAndScene)callback
     NS_SWIFT_NAME(requestDeepLinkData(sceneOptions:scene:callback:))
     NS_SWIFT_DISABLE_ASYNC;
 #endif
 
 - (void)requestDeepLinkDataWithScene:(UIScene *)scene
                       openURLContexts:(NSSet<UIOpenURLContext *> *)urlContexts
-    API_AVAILABLE(ios(13.0))
     NS_SWIFT_NAME(requestDeepLinkData(scene:openURLContexts:));
 
 - (void)requestDeepLinkDataWithScene:(UIScene *)scene
                 continueUserActivity:(NSUserActivity *)userActivity
-    API_AVAILABLE(ios(13.0))
     NS_SWIFT_NAME(requestDeepLinkData(scene:userActivity:));
 
 #pragma mark - Attribution open
