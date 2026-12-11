@@ -93,9 +93,13 @@ SCENARIOS = [
      ["the link arrives through scene:continueUserActivity: after the launch's /v3/events/open completes",
       "the capture holds exactly one continueUserActivity lifecycle marker"]),
 ]
-# The URL each scheme scenario delivers, which layer1-logger-tests.yml passes to validate_l1_logs.py as --url.
+# The URL each scenario delivers, which layer1-logger-tests.yml (C2, N4, H2, W2) and run_l1_local.sh (also W1 and
+# H1) pass to validate_l1_logs.py as --url.
+TESTBED_LINK = "https://bnctestbed.app.link/7HTLJ2jXi3b"
 DELIVERED_URLS = {"cold_uriScheme": "branchtest://open?l1_scenario=cold_uriScheme",
-                  "hot_uriScheme": "branchtest://open?scenario=H2", "warm_uriScheme": "branchtest://open?scenario=W2"}
+                  "hot_uriScheme": "branchtest://open?scenario=H2", "warm_uriScheme": "branchtest://open?scenario=W2",
+                  "late_userActivity": TESTBED_LINK, "warm_https_onNewIntent": TESTBED_LINK,
+                  "hot_https_foreground": TESTBED_LINK}
 # Steps of layer1-logger-tests.yml that set up the gate, by the name the run gave them.
 GATE_SETUP = ["L1: vendor guard (git grep)", "L1: build TestBed for testing", "L1: associated-domains entitlement",
               "L1: [TestHook] literal in binary"]

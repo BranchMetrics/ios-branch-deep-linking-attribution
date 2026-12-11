@@ -62,6 +62,12 @@ jobs:
           python3 scripts/collect_results.py "$R" --out "$R/report"
           cat "$R/report.md" >> "$GITHUB_STEP_SUMMARY"
 
+      # A report step that crashed leaves no report; say so in the run summary instead of leaving it empty.
+      - name: Say the report could not be built
+        if: always() && steps.report.outcome == 'failure'
+        run: |
+          echo "**The test results report could not be built.** See the \"Report the results\" step's log." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the report
         if: always() && steps.report.outcome == 'success'
         uses: actions/upload-artifact@v4

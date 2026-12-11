@@ -746,6 +746,12 @@ jobs:
           python3 scripts/collect_results.py "$R" --l1-simulator "$SIM_NAME" --out "$R/report"
           cat "$R/report.md" >> "$GITHUB_STEP_SUMMARY"
 
+      # A report step that crashed leaves no report; say so in the run summary instead of leaving it empty.
+      - name: Say the report could not be built
+        if: always() && steps.report.outcome == 'failure'
+        run: |
+          echo "**The test results report could not be built.** See the \"Report the results\" step's log." >> "$GITHUB_STEP_SUMMARY"
+
       # Same fork condition as the job's other uploads; a fork's pull request still gets the run summary.
       - name: Upload the report
         if: always() && steps.report.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

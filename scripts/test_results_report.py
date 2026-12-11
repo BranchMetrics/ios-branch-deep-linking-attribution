@@ -220,6 +220,26 @@ class ReportStepWiringTests(unittest.TestCase):
             self.assertIn('echo "job status: ${{ job.status }}"', step, name)
             self.assertIn("continue-on-error: true", step, name)
 
+    def test_a_report_step_that_failed_still_leaves_a_line_in_the_run_summary(self):
+        for name in ("verify.yml", "layer1-logger-tests.yml"):
+            step = self._step(self._read(".github", "workflows", name), "Say the report could not be built")
+            self.assertIn("steps.report.outcome == 'failure'", step, name)
+            self.assertIn('>> "$GITHUB_STEP_SUMMARY"', step, name)
+
+    def test_each_delivered_url_is_the_one_the_validator_is_given(self):
+        import collect_results
+        urls = collect_results.DELIVERED_URLS
+        workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
+        for name, var in (("cold_uriScheme", "COLD_URL"), ("late_userActivity", "LATE_URL"),
+                          ("hot_uriScheme", "H2_URL"), ("warm_uriScheme", "H2_URL")):
+            step = self._step(workflow, f"Validate {name}")
+            self.assertIn(f"{var}: {urls[name]}\n", step, name)
+            self.assertIn(f'--url "${var}"', step, name)
+        local = self._read("scripts", "run_l1_local.sh")
+        self.assertIn(f'LINK="{collect_results.TESTBED_LINK}"', local)
+        for name in ("warm_https_onNewIntent", "hot_https_foreground"):
+            self.assertEqual(urls[name], collect_results.TESTBED_LINK, name)
+
     def test_the_l1_report_records_each_validate_steps_outcome(self):
         step = self._step(self._read(".github", "workflows", "layer1-logger-tests.yml"), "Report the results")
         for id_, name in (("c2", "cold_uriScheme"), ("n1", "organic_open"), ("n3", "attribution_none"),
