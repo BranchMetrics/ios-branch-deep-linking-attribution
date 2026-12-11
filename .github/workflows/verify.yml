@@ -33,6 +33,8 @@ jobs:
           echo "branch=${{ github.ref }}" >> $GITHUB_OUTPUT
           ./scripts/getSimulator
           DESTINATION="platform=iOS Simulator,name=$(cat ./iphoneSim),OS=latest"
+          # act on a Mac keeps RUNNER_TEMP between runs, and xcodebuild refuses an existing result bundle.
+          rm -rf "$RUNNER_TEMP/unit-results"
           mkdir -p "$RUNNER_TEMP/unit-results"
           xcodebuild test \
             -project BranchSDK.xcodeproj \

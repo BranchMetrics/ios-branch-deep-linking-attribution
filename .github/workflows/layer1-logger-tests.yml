@@ -32,6 +32,7 @@ on:
       - "scripts/run_cold_launch.sh"
       - "scripts/collect_results.py"
       - "scripts/results_report.py"
+      - "scripts/test_results_report.py"
       - "scripts/l1_screenshots.sh"
   pull_request:
     # No base filter: this gate runs on a PR against any base, so a PR
@@ -61,6 +62,7 @@ on:
       - "scripts/run_cold_launch.sh"
       - "scripts/collect_results.py"
       - "scripts/results_report.py"
+      - "scripts/test_results_report.py"
       - "scripts/l1_screenshots.sh"
   workflow_dispatch:
     inputs:
@@ -728,6 +730,13 @@ jobs:
             if [ ! -f /tmp/n4-runtime-missing ]; then step "L1: capture late_userActivity" "${{ steps.n4capture.outcome }}" n4-driver.txt; fi
             if [ ! -f /tmp/h2-runtime-missing ]; then step "L1: capture hot_uriScheme" "${{ steps.h2capture.outcome }}" h2-driver.txt; fi
             if [ ! -f /tmp/w2-runtime-missing ]; then step "L1: capture warm_uriScheme" "${{ steps.w2capture.outcome }}" w2-driver.txt; fi
+            # The validate steps' exit codes, so a checker that crashed or gave no verdict fails its scenario.
+            if [ ! -f /tmp/c2-runtime-missing ]; then step "L1: validate cold_uriScheme" "${{ steps.c2.outcome }}" validate-cold_uriScheme.txt; fi
+            if [ ! -f /tmp/n1-runtime-missing ]; then step "L1: validate organic_open" "${{ steps.n1.outcome }}" validate-organic_open.txt; fi
+            if [ ! -f /tmp/n3-runtime-missing ]; then step "L1: validate attribution_none" "${{ steps.n3.outcome }}" validate-attribution_none.txt; fi
+            if [ ! -f /tmp/n4-runtime-missing ]; then step "L1: validate late_userActivity" "${{ steps.n4.outcome }}" validate-late_userActivity.txt; fi
+            if [ ! -f /tmp/h2-runtime-missing ]; then step "L1: validate hot_uriScheme" "${{ steps.h2.outcome }}" validate-hot_uriScheme.txt; fi
+            if [ ! -f /tmp/w2-runtime-missing ]; then step "L1: validate warm_uriScheme" "${{ steps.w2.outcome }}" validate-warm_uriScheme.txt; fi
             if [ -n "$ns" ] && [ "$ns" != "not_run" ]; then
               step "L1: no_stickiness driver and checker" "${{ steps.nscapture.outcome }}" ns-driver.txt
             fi

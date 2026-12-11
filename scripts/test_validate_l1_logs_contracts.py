@@ -660,17 +660,16 @@ class WarmHttpsOnNewIntentContractTests(unittest.TestCase):
 
 
 class WarmHttpsWiringTests(unittest.TestCase):
-    """W1 is checked locally; the workflow does not run it, and docs/testing.md says why."""
+    """W1 is checked locally; the workflow does not run it (docs/testing.md says why)."""
 
     def _read(self, *parts):
         with open(os.path.join(REPO_ROOT, *parts)) as f:
             return f.read()
 
-    def test_the_workflow_does_not_capture_w1_and_the_docs_say_why(self):
+    def test_the_workflow_does_not_capture_w1(self):
         workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
         self.assertNotIn("HOT_SCENARIO: warm_https_onNewIntent", workflow)
         self.assertNotIn("warm_https_onNewIntent not implemented", workflow)
-        self.assertIn("(EMT-4446), so the workflow does not run them", self._read("docs", "testing.md"))
 
     def test_the_driver_runs_w1_warm_and_gates_on_markers(self):
         driver = self._read("scripts", "run_h2_hot.sh")

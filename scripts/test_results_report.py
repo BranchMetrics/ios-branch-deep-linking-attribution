@@ -177,6 +177,20 @@ class CollectResultsTests(unittest.TestCase):
                          ["A step this report does not cover failed; see the job's log."])
         self.assertIn("**FAIL**.", md)
 
+    def test_a_validate_step_that_failed_fails_its_scenario_even_with_a_passed_verdict(self):
+        # check_foreground_markers.py crashed: no FAILED line anywhere the report reads, only the step's exit code.
+        header, steps, files = self._gate_run()
+        del files["not-run-hot_uriScheme.txt"]
+        steps += [("L1: capture hot_uriScheme", 0, "h2-driver.txt"),
+                  ("L1: validate hot_uriScheme", 1, "validate-hot_uriScheme.txt")]
+        files.update({"h2-driver.txt": "RUNTIME=iOS-18-2\n", "validate-hot_uriScheme.txt": PASSED,
+                      "markers-hot_uriScheme.txt": "Traceback (most recent call last):\n  ...\nKeyError: 'x'\n"})
+        results, md = self._collect(header, steps, files)
+        h2 = next(s for s in results["scenarios"] if s["id"] == "H2")
+        self.assertEqual(h2["result"], "fail")
+        self.assertIn('step "L1: validate hot_uriScheme" exited 1', h2["failures"])
+        self.assertIn("**FAIL**.", md)
+
     def test_unit_tests_that_left_no_result_bundle_fail(self):
         results, md = self._collect({"xcode": "Xcode 16.4", "job status": "failure"},
                                     [("Unit tests: xcodebuild test", 1, "unit-tests.txt")])
@@ -205,6 +219,12 @@ class ReportStepWiringTests(unittest.TestCase):
             step = self._step(self._read(".github", "workflows", name), "Report the results")
             self.assertIn('echo "job status: ${{ job.status }}"', step, name)
             self.assertIn("continue-on-error: true", step, name)
+
+    def test_the_l1_report_records_each_validate_steps_outcome(self):
+        step = self._step(self._read(".github", "workflows", "layer1-logger-tests.yml"), "Report the results")
+        for id_, name in (("c2", "cold_uriScheme"), ("n1", "organic_open"), ("n3", "attribution_none"),
+                          ("n4", "late_userActivity"), ("h2", "hot_uriScheme"), ("w2", "warm_uriScheme")):
+            self.assertIn(f'"${{{{ steps.{id_}.outcome }}}}" validate-{name}.txt', step, id_)
 
     def test_the_l1_job_starts_without_the_files_an_earlier_run_left_in_tmp(self):
         workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
