@@ -222,7 +222,8 @@ class ReportStepWiringTests(unittest.TestCase):
 
     def test_a_report_step_that_failed_still_leaves_a_line_in_the_run_summary(self):
         for name in ("verify.yml", "layer1-logger-tests.yml"):
-            step = self._step(self._read(".github", "workflows", name), "Say the report could not be built")
+            step = self._step(self._read(".github", "workflows", name),
+                              'Write to the run summary that "Report the results" failed')
             self.assertIn("steps.report.outcome == 'failure'", step, name)
             self.assertIn('>> "$GITHUB_STEP_SUMMARY"', step, name)
 
