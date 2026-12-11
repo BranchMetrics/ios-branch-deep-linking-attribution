@@ -89,6 +89,29 @@ class OverallTests(unittest.TestCase):
         self.assertEqual(rr.result_text({"result": "pass", "reason": "why"}), "pass")
 
 
+class MarkdownTests(unittest.TestCase):
+
+    def test_the_run_summary_names_each_failing_table_row_and_its_failure(self):
+        failed = "FAILED: Expected 1 '/v3/events/open', got 0"
+        counts = {"/v3/deeplink": 1}
+        results = {
+            "title": "t", "scenarios": [],
+            "suites": [{"name": "Install-referrer scenarios", "result": "fail", "passed": 1, "failed": 1,
+                        "skipped": 0}],
+            "tables": [{"title": "Install-referrer scenarios at attribution level NONE", "rows": [
+                {"name": "none_referrer_install", "result": "fail", "failures": [failed],
+                 "requests": [{"label": "", "counts": counts}]},
+                {"name": "none_organic_install", "result": "pass", "failures": [],
+                 "requests": [{"label": "", "counts": counts}]}]}],
+        }
+        md = rr.markdown(results)
+        self.assertIn("| `none_referrer_install` | fail | 1 /v3/deeplink |", md)
+        self.assertIn("| `none_organic_install` | pass | 1 /v3/deeplink |", md)
+        self.assertIn(f"- `none_referrer_install`: {failed}", md)
+        # The table is not counted again as a row of the Suites table.
+        self.assertEqual(md.count("| Install-referrer scenarios"), 1)
+
+
 class CollectResultsTests(unittest.TestCase):
     """collect_results.py on a run folder with a SUMMARY.txt and the outputs the gate reads."""
 
@@ -267,6 +290,8 @@ class ReportStepWiringTests(unittest.TestCase):
             step = self._step(self._read(".github", "workflows", name), "Report the results")
             self.assertIn('echo "job status: ${{ job.status }}"', step, name)
             self.assertIn("continue-on-error: true", step, name)
+            upload = self._step(self._read(".github", "workflows", name), "Upload the report")
+            self.assertIn("continue-on-error: true", upload, name)
 
     def test_a_report_step_that_failed_still_leaves_a_line_in_the_run_summary(self):
         for name in ("verify.yml", "layer1-logger-tests.yml"):
@@ -292,9 +317,11 @@ class ReportStepWiringTests(unittest.TestCase):
     def test_no_command_in_the_l1_report_step_can_end_it_before_the_report(self):
         step = self._step(self._read(".github", "workflows", "layer1-logger-tests.yml"), "Report the results")
         before = step.split("python3 scripts/collect_results.py", 1)[0]
-        for line in before.splitlines():
-            if re.match(r"\s*(cp|sed) ", line):
-                self.assertTrue(line.rstrip().endswith("|| true"), line)
+        # Each cp or sed anywhere on a line, such as in an if's body, up to the next ";".
+        commands = [m[1] for m in re.finditer(r"(?:^|[;&|(]|\bthen|\bdo)\s*((?:cp|sed) [^;\n]*)", before, re.M)]
+        self.assertTrue(any(c.startswith("cp -R") for c in commands), commands)
+        for command in commands:
+            self.assertTrue(command.rstrip().endswith("|| true"), command)
 
     def test_the_l1_report_records_each_validate_steps_outcome(self):
         step = self._step(self._read(".github", "workflows", "layer1-logger-tests.yml"), "Report the results")

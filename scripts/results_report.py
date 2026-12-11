@@ -912,6 +912,17 @@ def md_cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+def md_name(name):
+    """A table row's name: as code when it is one word, such as a scenario name."""
+    return md_cell(name if " " in name else f"`{name}`")
+
+
+def requests_text(item):
+    """The requests a scenario or table row sent, as plain text."""
+    return md_cell("; ".join((f"{q['label']}: " if q.get("label") else "") + counts_text(q.get("counts"))
+                             for q in item.get("requests", [])))
+
+
 def markdown(results):
     platform = results.get("platform", "")
     run = results.get("run", {})
@@ -939,21 +950,25 @@ def markdown(results):
             if s is None:
                 out.append(f"| {sid} | {title} | not run | |")
                 continue
-            reqs = "; ".join((f"{q['label']}: " if q.get("label") else "") + counts_text(q.get("counts"))
-                             for q in s.get("requests", []))
-            out.append(f"| {sid} | {title} | {md_cell(result_text(s))} | {reqs} |")
-    if results["suites"] or results.get("tables"):
+            out.append(f"| {sid} | {title} | {md_cell(result_text(s))} | {requests_text(s)} |")
+    if results["suites"]:
         out += ([""] if out[-1] else []) + ["## Suites", "", "| Suite | Result | Tests |", "| --- | --- | --- |"]
     for s in results["suites"]:
         count = f"{s['passed']}/{s['passed'] + (s.get('failed') or 0) + (s.get('skipped') or 0)}" if s.get("passed") is not None else ""
         gate = "" if s.get("gate", True) else " (not a merge gate)"
         out.append(f"| {s['name']}{gate} | {s['result']} | {count} |")
-    for table in results.get("tables", []):
-        p, f, n = tally(table["rows"])
-        out.append(f"| {table['title']} | {'fail' if f else ('pass' if p else 'not run')} | {p}/{len(table['rows'])} |")
     failing = [(s["name"], f) for s in results["suites"] for f in s.get("failures", [])[:10]]
     if failing:
         out += ["", "**Failures**", ""] + [f"- {name}: {md_cell(f)}" for name, f in failing]
+    # Each row of a table, with its first failure lines, as Page.extra_tables shows it.
+    for table in results.get("tables", []):
+        out += ([""] if out[-1] else []) + [f"## {table['title']}", "", "| Step | Result | Requests sent |",
+                                            "| --- | --- | --- |"]
+        for row in table["rows"]:
+            out.append(f"| {md_name(row['name'])} | {md_cell(row['result'])} | {requests_text(row)} |")
+        fails = [(row["name"], f) for row in table["rows"] for f in row.get("failures", [])[:3]]
+        if fails:
+            out += [""] + [f"- {md_name(name)}: {md_cell(f)}" for name, f in fails]
     if results["scenarios"]:
         out += ["", "## Scenario details", ""]
     for entry in TEST_PLAN:

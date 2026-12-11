@@ -12,6 +12,7 @@
 *.o
 DerivedData
 l1-run/
+__pycache__/
 
 # merge-repo commit/discard file
 merge-repo-commit
