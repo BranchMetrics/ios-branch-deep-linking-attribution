@@ -711,7 +711,7 @@ jobs:
             cp -R /tmp/ns "$R/ns" 2>/dev/null || true
             cp /tmp/ns-driver.txt "$R/" 2>/dev/null || true
           elif [ "$ns" = "not_run" ] && [ ! -f /tmp/ns-runtime-missing ]; then
-            sed 's/^\[no_stickiness\] not run: //' /tmp/ns-output.txt > "$R/not-run-no_stickiness.txt"
+            sed 's/^\[no_stickiness\] not run: //' /tmp/ns-output.txt > "$R/not-run-no_stickiness.txt" || true
           fi
           {
             echo "xcode: $(xcodebuild -version | tr '\n' ' ')"

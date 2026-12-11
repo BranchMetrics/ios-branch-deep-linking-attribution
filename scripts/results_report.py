@@ -958,7 +958,7 @@ def markdown(results):
         out += ["", "## Scenario details", ""]
     for entry in TEST_PLAN:
         s = by_id.get(entry["id"])
-        if s is None or not s.get("wire"):
+        if s is None or not (s.get("wire") or s.get("failures")):
             continue
         sid = entry["id"]
         out += [f"<details><summary><b>{sid} · {html.escape(plan_text(sid, 'title', platform))}</b>: {s['result']}</summary>", ""]

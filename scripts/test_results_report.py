@@ -92,7 +92,7 @@ class OverallTests(unittest.TestCase):
 class CollectResultsTests(unittest.TestCase):
     """collect_results.py on a run folder with a SUMMARY.txt and the outputs the gate reads."""
 
-    def _collect(self, header, steps, files=(), actions=True):
+    def _collect(self, header, steps, files=(), actions=True, validator_dir=None):
         run_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run_dir)
         lines = [f"{key}: {value}" for key, value in header.items()]
@@ -100,12 +100,14 @@ class CollectResultsTests(unittest.TestCase):
         with open(os.path.join(run_dir, "SUMMARY.txt"), "w") as f:
             f.write("\n".join(lines) + "\n")
         for name, text in dict(files).items():
+            os.makedirs(os.path.dirname(os.path.join(run_dir, name)), exist_ok=True)
             with open(os.path.join(run_dir, name), "w") as f:
                 f.write(text)
         env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
         if actions:
             env["GITHUB_ACTIONS"] = "true"
-        subprocess.run([sys.executable, COLLECT, run_dir, "--out", os.path.join(run_dir, "report")], env=env,
+        args = ["--validator-dir", validator_dir] if validator_dir else []
+        subprocess.run([sys.executable, COLLECT, run_dir, "--out", os.path.join(run_dir, "report")] + args, env=env,
                        check=True, capture_output=True)
         with open(os.path.join(run_dir, "results.json")) as f:
             results = json.load(f)
@@ -191,6 +193,52 @@ class CollectResultsTests(unittest.TestCase):
         self.assertIn('step "L1: validate hot_uriScheme" exited 1', h2["failures"])
         self.assertIn("**FAIL**.", md)
 
+    def _raising_validator(self, capture):
+        """A folder holding a validate_l1_logs.py that is the real one, except that parse_branch_logs raises for
+        the capture named capture."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        with open(os.path.join(folder, "validate_l1_logs.py"), "w") as f:
+            f.write(f"""import importlib.util
+_spec = importlib.util.spec_from_file_location("real_validator", {os.path.join(THIS_DIR, "validate_l1_logs.py")!r})
+_real = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_real)
+globals().update({{k: v for k, v in vars(_real).items() if not k.startswith("__")}})
+
+
+def parse_branch_logs(path):
+    if path.endswith({capture!r}):
+        raise ValueError("a truncated log line")
+    return _real.parse_branch_logs(path)
+""")
+        return folder
+
+    def test_a_scenario_the_report_cannot_read_fails_and_the_rest_of_the_report_still_builds(self):
+        header, steps, files = self._gate_run()
+        for name in ("organic_open", "attribution_none"):
+            del files[f"not-run-{name}.txt"]
+        steps += [("L1: capture organic_open", 0, "n1-driver.txt"), ("L1: validate organic_open", 0, "validate-organic_open.txt"),
+                  ("L1: capture attribution_none", 0, "n3-driver.txt"),
+                  ("L1: validate attribution_none", 0, "validate-attribution_none.txt")]
+        files.update({"n1-driver.txt": "", "n3-driver.txt": "", "validate-organic_open.txt": PASSED,
+                      "validate-attribution_none.txt": PASSED, "n1/wire-organic_open.txt": "",
+                      "n3/wire-attribution_none.txt": ""})
+        results, md = self._collect(header, steps, files,
+                                    validator_dir=self._raising_validator("wire-organic_open.txt"))
+        by_id = {s["id"]: s for s in results["scenarios"]}
+        self.assertEqual(len(by_id), 11)
+        self.assertEqual(by_id["N1"]["result"], "fail")
+        self.assertEqual(by_id["N1"]["failures"], ["the report could not read this: ValueError: a truncated log line"])
+        self.assertEqual(by_id["N3"]["result"], "pass")
+        self.assertTrue(md.startswith("# iOS SDK test results\n\n**FAIL**."), md[:120])
+        self.assertIn("a truncated log line", md)
+
+    def test_an_install_capture_the_report_cannot_read_fails_the_gate(self):
+        header, steps, files = self._gate_run()
+        files["wire-install.txt"] = ""
+        results, _ = self._collect(header, steps, files, validator_dir=self._raising_validator("wire-install.txt"))
+        self.assertEqual(self._suite(results, "L1 wire gate")["result"], "fail")
+
     def test_unit_tests_that_left_no_result_bundle_fail(self):
         results, md = self._collect({"xcode": "Xcode 16.4", "job status": "failure"},
                                     [("Unit tests: xcodebuild test", 1, "unit-tests.txt")])
@@ -240,6 +288,13 @@ class ReportStepWiringTests(unittest.TestCase):
         self.assertIn(f'LINK="{collect_results.TESTBED_LINK}"', local)
         for name in ("warm_https_onNewIntent", "hot_https_foreground"):
             self.assertEqual(urls[name], collect_results.TESTBED_LINK, name)
+
+    def test_no_command_in_the_l1_report_step_can_end_it_before_the_report(self):
+        step = self._step(self._read(".github", "workflows", "layer1-logger-tests.yml"), "Report the results")
+        before = step.split("python3 scripts/collect_results.py", 1)[0]
+        for line in before.splitlines():
+            if re.match(r"\s*(cp|sed) ", line):
+                self.assertTrue(line.rstrip().endswith("|| true"), line)
 
     def test_the_l1_report_records_each_validate_steps_outcome(self):
         step = self._step(self._read(".github", "workflows", "layer1-logger-tests.yml"), "Report the results")

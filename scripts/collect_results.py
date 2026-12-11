@@ -122,6 +122,11 @@ def read(path):
         return ""
 
 
+def unreadable(error):
+    """The failure line for a part of the run the report could not read, which fails that part."""
+    return f"the report could not read this: {type(error).__name__}: {error}"
+
+
 def load_validator(scripts_dir):
     """Imports validate_l1_logs.py from scripts_dir."""
     spec = importlib.util.spec_from_file_location("validate_l1_logs", os.path.join(scripts_dir, "validate_l1_logs.py"))
@@ -319,6 +324,31 @@ def unittest_suite(run_dir, log, name, kind):
             "report": {"label": "unittest output", "href": log}}
 
 
+def scenario(validator, contracts, run_dir, steps_by_log, in_actions, sid, name, capture, pre, validate, other,
+             capture_step, where, extra):
+    """One test plan scenario's entry in results.json."""
+    result, checks, failures = judge(run_dir, steps_by_log, validate, other, capture_step)
+    reason = read(os.path.join(run_dir, f"not-run-{name}.txt")).strip() or \
+        (LOCAL_ONLY_REASON if in_actions and where == "local only" else "")
+    evidence = [{"label": label, "href": path} for label, path in
+                (("capture", capture), ("snapshot before the delivery", pre), ("validator output", validate),
+                 ("check output", other if other != capture_step else None), ("capture step output", capture_step))
+                if path and os.path.exists(os.path.join(run_dir, path))]
+    entries = parsed(validator, run_dir, capture, pre)
+    label = ("after the return" if name == "no_stickiness" else "after the delivery") if pre else ""
+    shot = os.path.join("screenshots", f"{name}.png")
+    return {
+        "id": sid, "names": [name], "result": result, "where": where,
+        "reason": reason if result == "not run" else "",
+        "requests": [{"label": label, "counts": request_counts(entries)}],
+        "asserts": (results_report.describe_contract(contracts[name]) if name in contracts else []) + extra,
+        "checks": checks, "failures": failures, "evidence": evidence,
+        "wire": wire(validator, entries, contracts.get(name), DELIVERED_URLS.get(name),
+                     f"Requests {label}" if label else "", capture_text(validator, run_dir, capture, pre)),
+        "screenshots": [{"label": "The simulator at the end of the scenario", "href": shot}]
+        if os.path.exists(os.path.join(run_dir, shot)) else []}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Collect a run of the iOS SDK's test automation.")
     parser.add_argument("run_dir")
@@ -340,26 +370,13 @@ def main():
 
     scenarios = []
     for sid, name, capture, pre, validate, other, capture_step, where, extra in SCENARIOS:
-        result, checks, failures = judge(run_dir, steps_by_log, validate, other, capture_step)
-        reason = read(os.path.join(run_dir, f"not-run-{name}.txt")).strip() or \
-            (LOCAL_ONLY_REASON if in_actions and where == "local only" else "")
-        evidence = [{"label": label, "href": path} for label, path in
-                    (("capture", capture), ("snapshot before the delivery", pre), ("validator output", validate),
-                     ("check output", other if other != capture_step else None), ("capture step output", capture_step))
-                    if path and os.path.exists(os.path.join(run_dir, path))]
-        entries = parsed(validator, run_dir, capture, pre)
-        label = ("after the return" if name == "no_stickiness" else "after the delivery") if pre else ""
-        shot = os.path.join("screenshots", f"{name}.png")
-        scenarios.append({
-            "id": sid, "names": [name], "result": result, "where": where,
-            "reason": reason if result == "not run" else "",
-            "requests": [{"label": label, "counts": request_counts(entries)}],
-            "asserts": (results_report.describe_contract(contracts[name]) if name in contracts else []) + extra,
-            "checks": checks, "failures": failures, "evidence": evidence,
-            "wire": wire(validator, entries, contracts.get(name), DELIVERED_URLS.get(name),
-                         f"Requests {label}" if label else "", capture_text(validator, run_dir, capture, pre)),
-            "screenshots": [{"label": "The simulator at the end of the scenario", "href": shot}]
-            if os.path.exists(os.path.join(run_dir, shot)) else []})
+        try:
+            scenarios.append(scenario(validator, contracts, run_dir, steps_by_log, in_actions, sid, name, capture,
+                                      pre, validate, other, capture_step, where, extra))
+        except Exception as error:  # one unreadable scenario fails, and the rest of the report still builds
+            scenarios.append({"id": sid, "names": [name], "result": "fail", "where": where, "reason": "",
+                              "requests": [{"label": "", "counts": None}], "asserts": extra, "checks": [],
+                              "failures": [unreadable(error)], "evidence": [], "wire": [], "screenshots": []})
 
     gate_rows = []
     for step_name in GATE_SETUP:
@@ -368,9 +385,12 @@ def main():
                           ("pass" if step["rc"] == "0" else "fail"), "requests": []})
     install_result, _, install_failures = judge(run_dir, steps_by_log, "validate-install.txt", None,
                                                 "capture-install.log")
+    try:
+        install_counts = request_counts(parsed(validator, run_dir, "wire-install.txt", None))
+    except Exception as error:  # the install row fails, and the rest of the report still builds
+        install_counts, install_result, install_failures = None, "fail", install_failures + [unreadable(error)]
     gate_rows.append({"name": "install: a launch with no link on a fresh install", "result": install_result,
-                      "failures": install_failures,
-                      "requests": [{"label": "", "counts": request_counts(parsed(validator, run_dir, "wire-install.txt", None))}]})
+                      "failures": install_failures, "requests": [{"label": "", "counts": install_counts}]})
     in_workflow = [s for s in scenarios if s.pop("where") == "CI gate"]
     self_tests = [s for s in steps if s["name"].startswith("L1: validator self-tests")]
     self_test_result = ("fail" if any(s["rc"] != "0" for s in self_tests) else "pass") if self_tests else "not run"
@@ -385,7 +405,11 @@ def main():
     suites = []
     if os.path.isdir(os.path.join(run_dir, "unit.xcresult")) or "unit-tests.txt" in files or \
             "unit-tests.txt" in steps_by_log:
-        suites.append(unit_suite(run_dir, steps_by_log))
+        try:
+            suites.append(unit_suite(run_dir, steps_by_log))
+        except Exception as error:  # the suite fails, and the rest of the report still builds
+            suites.append({"name": "BranchSDKTests", "kind": "Unit tests", "result": "fail", "passed": None,
+                           "failures": [unreadable(error)]})
     if ran_l1:
         suites.append({"name": "L1 wire gate", "kind": "CI gate", "passed": None,
                        "result": "fail" if gate_failed or missing else
