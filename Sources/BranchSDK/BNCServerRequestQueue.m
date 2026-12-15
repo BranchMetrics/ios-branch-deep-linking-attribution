@@ -202,6 +202,13 @@ afterUnfinishedDeepLinkRequests:(BOOL)afterDeepLinks {
 }
 
 - (void)cancelPendingDeepLinkRequests {
+    [self cancelPendingDeepLinkRequestsForSceneIdentifier:nil];
+}
+
+// Cancels the deferred foreground open checks, and every deep link request that is not executing and
+// was enqueued for sceneIdentifier or for no scene. An empty sceneIdentifier cancels every deep link
+// request that is not executing.
+- (void)cancelPendingDeepLinkRequestsForSceneIdentifier:(NSString *)sceneIdentifier {
     // Before the resolves, so cancelling them cannot release a check.
     [self cancelDeferredForegroundOpenChecks];
 
@@ -209,6 +216,11 @@ afterUnfinishedDeepLinkRequests:(BOOL)afterDeepLinks {
         if ([op isKindOfClass:[BNCServerRequestOperation class]]) {
             BNCServerRequestOperation *reqOp = (BNCServerRequestOperation *)op;
             if ([reqOp.request isKindOfClass:[BranchRequestDeepLink class]] && !op.isExecuting) {
+                NSString *requestSceneIdentifier = ((BranchRequestDeepLink *)reqOp.request).sceneIdentifier;
+                if (sceneIdentifier.length && requestSceneIdentifier.length &&
+                    ![requestSceneIdentifier isEqualToString:sceneIdentifier]) {
+                    continue;
+                }
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"Cancelling pending BranchRequestDeepLink operation: %@", reqOp.request.requestUUID] error:nil];
                 [op cancel];
             }

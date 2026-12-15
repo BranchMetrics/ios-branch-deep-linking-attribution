@@ -42,7 +42,7 @@ willConnectToSession:(UISceneSession *)session
 #endif
     [[Branch sharedInstance] requestDeepLinkDataWithSceneOptions:branchOptions
                                                             scene:scene
-                                                         callback:^(NSDictionary * _Nullable params, NSError * _Nullable error) {
+                                                         callback:^(NSDictionary * _Nullable params, NSError * _Nullable error, UIScene * _Nullable callbackScene) {
         NSLog(@"%@", params);
     }];
 }

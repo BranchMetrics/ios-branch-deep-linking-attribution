@@ -20,7 +20,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let _ = (scene as? UIWindowScene) else { return }
 
         // Callback variant — NS_SWIFT_NAME:
-        // Branch.sharedInstance()?.requestDeepLinkData(sceneOptions: connectionOptions, scene: scene) { params, error in
+        // Branch.sharedInstance()?.requestDeepLinkData(sceneOptions: connectionOptions, scene: scene) { params, error, scene in
         //     print("Deep Link Params: \(params ?? [:]), error: \(String(describing: error))")
         // }
 
