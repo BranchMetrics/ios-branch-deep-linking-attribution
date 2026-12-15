@@ -623,6 +623,7 @@
         if ([self shouldIncludeFbSdkAnonId]) {
             [dictionary bnc_safeSetObject:[self.deviceInfo fbSdkAnonId] forKey:BRANCH_REQUEST_KEY_ANON_ID];
         }
+        [dictionary bnc_safeSetObject:self.deviceInfo.anonId forKey:BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID];
         [dictionary bnc_safeSetObject:self.deviceInfo.localIPAddress forKey:@"local_ip"];
 
         [dictionary bnc_safeSetObject:self.deviceInfo.optedInStatus forKey:@"opted_in_status"];
@@ -712,6 +713,8 @@
             if ([self shouldIncludeFbSdkAnonId]) {
                 [self safeSetValue:[self.deviceInfo fbSdkAnonId] forKey:BRANCH_REQUEST_KEY_ANON_ID onDict:dict];
             }
+            
+            [self safeSetValue:self.deviceInfo.anonId forKey:BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID onDict:dict];
             
             [self safeSetValue:[self.deviceInfo localIPAddress] forKey:@"local_ip" onDict:dict];
             

@@ -307,6 +307,40 @@ static void BNCRunWithSystemTimeZone(NSString *name, void (^block)(void)) {
     preferenceHelper.attributionLevel = savedLevel;
 }
 
+- (void)testCustomVendorIdOnInstallOpenAndEvent {
+    NSString *expected = [BNCDeviceInfo getInstance].anonId;
+    XCTAssertNotNil(expected);
+
+    BNCRequestFactory *factory = [[BNCRequestFactory alloc] initWithBranchKey:@"key_abcd" UUID:self.requestUUID TimeStamp:self.requestCreationTimeStamp];
+    XCTAssertEqualObjects(expected, [factory dataForInstallWithURLString:@"https://branch.io"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+    XCTAssertEqualObjects(expected, [factory dataForOpenWithURLString:@"https://branch.io"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+    XCTAssertEqualObjects(expected, [factory dataForEventWithEventDictionary:[NSMutableDictionary new]][@"user_data"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+}
+
+- (void)testCustomVendorIdIsNotTheMetaAnonId {
+    [BNCTestFBSDKBasicUtility bnc_setTestAnonymousID:BNCTestFBSDKAnonID];
+    BNCRequestFactory *factory = [[BNCRequestFactory alloc] initWithBranchKey:@"key_abcd" UUID:self.requestUUID TimeStamp:self.requestCreationTimeStamp];
+    NSDictionary *json = [factory dataForInstallWithURLString:@"https://branch.io"];
+    XCTAssertEqualObjects(BNCTestFBSDKAnonID, json[BRANCH_REQUEST_KEY_ANON_ID]);
+    XCTAssertEqualObjects([BNCDeviceInfo getInstance].anonId, json[BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+}
+
+// Matches pre-3.15 anon_id behavior: sent at every attribution level, including None.
+- (void)testCustomVendorIdIncludedForEveryAttributionLevel {
+    NSString *expected = [BNCDeviceInfo getInstance].anonId;
+    BNCPreferenceHelper *preferenceHelper = [BNCPreferenceHelper sharedInstance];
+    NSString *savedLevel = preferenceHelper.attributionLevel;
+
+    for (BranchAttributionLevel level in @[BranchAttributionLevelFull, BranchAttributionLevelReduced, BranchAttributionLevelMinimal, BranchAttributionLevelNone]) {
+        preferenceHelper.attributionLevel = level;
+        BNCRequestFactory *factory = [[BNCRequestFactory alloc] initWithBranchKey:@"key_abcd" UUID:self.requestUUID TimeStamp:self.requestCreationTimeStamp];
+        XCTAssertEqualObjects(expected, [factory dataForInstallWithURLString:@"https://branch.io"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID], @"%@", level);
+        XCTAssertEqualObjects(expected, [factory dataForEventWithEventDictionary:[NSMutableDictionary new]][@"user_data"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID], @"%@", level);
+    }
+
+    preferenceHelper.attributionLevel = savedLevel;
+}
+
 - (void)testDataForInstallIncludesTimezone {
     BNCRequestFactory *factory = [[BNCRequestFactory alloc] initWithBranchKey:@"key_abcd" UUID:self.requestUUID TimeStamp:self.requestCreationTimeStamp];
     NSDictionary *json = [factory dataForInstallWithURLString:@"https://branch.io"];

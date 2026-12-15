@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MobileBoostHQ/gptd-swift",
       "state" : {
-        "revision" : "276ca367fbdfb3773b89ba0d623104f2cb20a903",
-        "version" : "1.9.1"
+        "revision" : "aeac4a502cac2b2b58e9dabbb88587f82055e3fb",
+        "version" : "1.14.0"
       }
     },
     {
