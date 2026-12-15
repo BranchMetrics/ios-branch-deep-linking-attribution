@@ -199,3 +199,4 @@ NSString * const FRAMEWORK_AD_SUPPORT = @"AdSupport";
 NSString * const FRAMEWORK_AD_SAFARI_SERVICES = @"SafariServices";
 NSString * const FRAMEWORK_AD_APP_ADS_ONDEVICE_CONVERSION = @"AppAdsOnDeviceConversion";
 NSString * const FRAMEWORK_AD_FIREBASE_CRASHLYTICS = @"FirebaseCrashlytics";
+NSString * const FRAMEWORK_META_SDK_BASICS = @"FBSDKCoreKit_Basics";

@@ -45,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
         FRAMEWORK_AD_FIREBASE_CRASHLYTICS: @([self isClassAvailable:@"FIRCrashlytics"]),
         FRAMEWORK_AD_SAFARI_SERVICES: @([self isClassAvailable:@"SFSafariViewController"]),
         FRAMEWORK_AD_APP_ADS_ONDEVICE_CONVERSION: @([self isClassAvailable:@"ODCConversionManager"]),
+        FRAMEWORK_META_SDK_BASICS: @([self isClassAvailable:@"FBSDKBasicUtility"]),
     };
     
     return [info copy];
