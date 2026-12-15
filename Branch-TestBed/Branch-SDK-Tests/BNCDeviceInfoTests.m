@@ -331,9 +331,14 @@ static void BNCRunWithSystemTimeZone(NSString *name, void (^block)(void)) {
     NSString *original = self.deviceInfo.anonId;
     [[BNCPreferenceHelper sharedInstance] clearTrackingInformation];
 
+    // Same instance, no relaunch: the cleared value must not be served from memory.
+    NSString *regenerated = self.deviceInfo.anonId;
+    XCTAssertNotNil(regenerated);
+    XCTAssertNotEqualObjects(original, regenerated);
+    XCTAssertEqualObjects(regenerated, [BNCPreferenceHelper sharedInstance].anonID);
+
     BNCDeviceInfo *nextLaunch = [BNCDeviceInfo new];
-    XCTAssertNotNil(nextLaunch.anonId);
-    XCTAssertNotEqualObjects(original, nextLaunch.anonId);
+    XCTAssertEqualObjects(regenerated, nextLaunch.anonId);
 }
 
 - (void)testAnonIdIsIndependentOfMetaAnonId {

@@ -62,13 +62,15 @@
 }
 
 // Returns the persisted Branch-generated anon ID, creating and saving a new UUID if none exists.
-- (NSString *)loadAnonID {
-    NSString *tmp = [BNCPreferenceHelper sharedInstance].anonID;
-    if (!tmp) {
-        tmp = [NSUUID UUID].UUIDString;
-        [BNCPreferenceHelper sharedInstance].anonID = tmp;
+- (NSString *)anonId {
+    @synchronized (self) {
+        NSString *tmp = [BNCPreferenceHelper sharedInstance].anonID;
+        if (!tmp) {
+            tmp = [NSUUID UUID].UUIDString;
+            [BNCPreferenceHelper sharedInstance].anonID = tmp;
+        }
+        return tmp;
     }
-    return tmp;
 }
 
 // Returns +[FBSDKBasicUtility anonymousID] via reflection, or nil if the Meta SDK is not present.
@@ -112,7 +114,6 @@
     // The random id is regenerated per app launch.  This maintains existing behavior.
     self.randomId = [[NSUUID UUID] UUIDString];
     self.vendorId = [[UIDevice currentDevice].identifierForVendor UUIDString];
-    self.anonId = [self loadAnonID];
     [self checkAdvertisingIdentifier];
 
     self.brandName = [BNCSystemObserver brand];

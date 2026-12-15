@@ -325,19 +325,40 @@ static void BNCRunWithSystemTimeZone(NSString *name, void (^block)(void)) {
     XCTAssertEqualObjects([BNCDeviceInfo getInstance].anonId, json[BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
 }
 
-// Matches pre-3.15 anon_id behavior: sent at every attribution level, including None.
-- (void)testCustomVendorIdIncludedForEveryAttributionLevel {
+// Matches pre-3.15 anon_id behavior: no attribution-level gate while tracking is enabled.
+- (void)testCustomVendorIdIncludedForEveryTrackingAttributionLevel {
     NSString *expected = [BNCDeviceInfo getInstance].anonId;
     BNCPreferenceHelper *preferenceHelper = [BNCPreferenceHelper sharedInstance];
     NSString *savedLevel = preferenceHelper.attributionLevel;
 
-    for (BranchAttributionLevel level in @[BranchAttributionLevelFull, BranchAttributionLevelReduced, BranchAttributionLevelMinimal, BranchAttributionLevelNone]) {
+    for (BranchAttributionLevel level in @[BranchAttributionLevelFull, BranchAttributionLevelReduced, BranchAttributionLevelMinimal]) {
         preferenceHelper.attributionLevel = level;
         BNCRequestFactory *factory = [[BNCRequestFactory alloc] initWithBranchKey:@"key_abcd" UUID:self.requestUUID TimeStamp:self.requestCreationTimeStamp];
         XCTAssertEqualObjects(expected, [factory dataForInstallWithURLString:@"https://branch.io"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID], @"%@", level);
         XCTAssertEqualObjects(expected, [factory dataForEventWithEventDictionary:[NSMutableDictionary new]][@"user_data"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID], @"%@", level);
     }
 
+    preferenceHelper.attributionLevel = savedLevel;
+}
+
+// setConsumerProtectionAttributionLevel:None sets attributionLevel to None and trackingDisabled to YES.
+- (void)testCustomVendorIdOmittedWhenAttributionLevelNoneDisablesTracking {
+    BNCPreferenceHelper *preferenceHelper = [BNCPreferenceHelper sharedInstance];
+    NSString *savedLevel = preferenceHelper.attributionLevel;
+    XCTAssertNotNil([BNCDeviceInfo getInstance].anonId);
+
+    preferenceHelper.attributionLevel = BranchAttributionLevelNone;
+    preferenceHelper.trackingDisabled = YES;
+
+    BNCRequestFactory *factory = [[BNCRequestFactory alloc] initWithBranchKey:@"key_abcd" UUID:self.requestUUID TimeStamp:self.requestCreationTimeStamp];
+    XCTAssertNil([factory dataForInstallWithURLString:@"https://branch.io"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+    XCTAssertNil([factory dataForOpenWithURLString:@"https://branch.io"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+    XCTAssertNil([factory dataForEventWithEventDictionary:[NSMutableDictionary new]][@"user_data"][BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID]);
+
+    // Disabling tracking cleared the stored ID, and building requests must not regenerate it.
+    XCTAssertNil(preferenceHelper.anonID);
+
+    preferenceHelper.trackingDisabled = NO;
     preferenceHelper.attributionLevel = savedLevel;
 }
 
