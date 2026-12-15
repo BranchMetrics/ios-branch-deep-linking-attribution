@@ -30,6 +30,11 @@ on:
       - "scripts/test_check_no_stickiness.py"
       - "scripts/run_no_stickiness.sh"
       - "scripts/run_cold_launch.sh"
+      - "scripts/collect_results.py"
+      - "scripts/results_report.py"
+      - "scripts/test_results_report.py"
+      - "scripts/run_l1_local.sh"
+      - "scripts/l1_screenshots.sh"
   pull_request:
     # No base filter: this gate runs on a PR against any base, so a PR
     # stacked on a feature branch (not directly on 4.0.0-beta.*) still gets
@@ -56,6 +61,11 @@ on:
       - "scripts/test_check_no_stickiness.py"
       - "scripts/run_no_stickiness.sh"
       - "scripts/run_cold_launch.sh"
+      - "scripts/collect_results.py"
+      - "scripts/results_report.py"
+      - "scripts/test_results_report.py"
+      - "scripts/run_l1_local.sh"
+      - "scripts/l1_screenshots.sh"
   workflow_dispatch:
     inputs:
       runner:
@@ -88,7 +98,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # Under act on a Mac, /tmp and RUNNER_TEMP keep an earlier run's files, which the report step would read.
+      - name: Start the results folder
+        run: |
+          rm -rf "$RUNNER_TEMP/l1-results" "$RUNNER_TEMP/l1-scenario" "$RUNNER_TEMP/l1-screenshots-stop" \
+            wire-install.txt wire-cold_firstInstall.txt wire-cold_https.txt /tmp/ns-pid-changed
+          for id in c2 n1 n3 n4 h2 w2 ns; do
+            rm -rf "/tmp/$id" "/tmp/$id-driver.txt" "/tmp/$id-output.txt" "/tmp/$id-validate.txt" \
+              "/tmp/$id-markers.txt" "/tmp/$id-runtime-missing"
+          done
+          mkdir -p "$RUNNER_TEMP/l1-results"
+          date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/l1-started"
+          set -m
+          nohup ./scripts/l1_screenshots.sh "$RUNNER_TEMP/l1-results/screenshots" "$RUNNER_TEMP/l1-scenario" \
+            "$RUNNER_TEMP/l1-screenshots-stop" > /dev/null 2>&1 &
+
       - name: Fail if the vendor comes back
+        id: vendor
         run: |
           # The vendor left this line with EMT-4519. A rebase that keeps both
           # sides of a conflict restores it silently and stays green, since the
@@ -123,6 +149,7 @@ jobs:
       # Ad-hoc signing embeds the entitlements without a certificate. The overrides
       # apply to every target, including the UI test runner the project leaves unsigned.
       - name: Build TestBed for testing
+        id: build
         run: |
           xcodebuild build-for-testing \
             -project Branch-TestBed/Branch-TestBed.xcodeproj \
@@ -139,6 +166,7 @@ jobs:
       # Universal Link scenarios need the entitlement to actually land in the
       # built app; this step catches the build silently stripping it.
       - name: Assert the TestBed carries associated domains
+        id: entitlement
         run: |
           set -euo pipefail
           BIN="./DerivedData/Build/Products/Debug-iphonesimulator/Branch-TestBed.app/Branch-TestBed"
@@ -158,6 +186,7 @@ jobs:
       # compiled out of a non-Debug build. Without it the run fails with the same "no resolved
       # link" text as a Universal Link that was not routed, so check the binary here instead.
       - name: Assert the TestBed carries the deep link test hook
+        id: testhook
         run: |
           set -euo pipefail
           BIN="./DerivedData/Build/Products/Debug-iphonesimulator/Branch-TestBed.app/Branch-TestBed"
@@ -176,6 +205,7 @@ jobs:
       # launches the app twice inside its own test: once to install, once
       # entered by a link.
       - name: Capture install, a launch with no link
+        id: installcapture
         env:
           DERIVED_DATA_DIR: ./DerivedData
           SIM_NAME: ${{ steps.sim.outputs.name }}
@@ -184,10 +214,12 @@ jobs:
           SCHEME: TestBed-GPTDriverTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
+          echo install > "$RUNNER_TEMP/l1-scenario"
           ONLY_TESTING=TestBed-GPTDriverTests/L1WireValidationTest \
           OUTPUT_LOG=wire-install.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Capture cold_firstInstall, a link with no prior install
+        id: c3capture
         env:
           DERIVED_DATA_DIR: ./DerivedData
           SIM_NAME: ${{ steps.sim.outputs.name }}
@@ -196,10 +228,12 @@ jobs:
           SCHEME: TestBed-GPTDriverTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
+          echo cold_firstInstall > "$RUNNER_TEMP/l1-scenario"
           ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkWireValidationTest \
           OUTPUT_LOG=wire-cold_firstInstall.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Capture cold_https, a link on a device that already has the app
+        id: c1capture
         env:
           DERIVED_DATA_DIR: ./DerivedData
           SIM_NAME: ${{ steps.sim.outputs.name }}
@@ -208,6 +242,7 @@ jobs:
           SCHEME: TestBed-GPTDriverTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
+          echo cold_https > "$RUNNER_TEMP/l1-scenario"
           ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkInstalledWireValidationTest \
           OUTPUT_LOG=wire-cold_https.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
@@ -227,6 +262,7 @@ jobs:
           COLD_URL: branchtest://open?l1_scenario=cold_uriScheme
           CAPTURE_NAME: wire-cold_uriScheme
         run: |
+          echo cold_uriScheme > "$RUNNER_TEMP/l1-scenario"
           # Same reason as the hot step below: a stale marker disarms this gate.
           rm -f /tmp/c2-runtime-missing
           rc=0
@@ -250,6 +286,7 @@ jobs:
           COLD_EXPECT_RUNTIME: iOS-18-5
           CAPTURE_NAME: wire-organic_open
         run: |
+          echo organic_open > "$RUNNER_TEMP/l1-scenario"
           # Same reason as the hot step below: a stale marker disarms this gate.
           rm -f /tmp/n1-runtime-missing
           rc=0
@@ -274,6 +311,7 @@ jobs:
           CAPTURE_NAME: wire-attribution_none
           COLD_LAUNCH_ARGS: -testAttributionLevel NONE -testDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b
         run: |
+          echo attribution_none > "$RUNNER_TEMP/l1-scenario"
           # Same reason as the hot step below: a stale marker disarms this gate.
           rm -f /tmp/n3-runtime-missing
           rc=0
@@ -300,6 +338,7 @@ jobs:
           COLD_LAUNCH_ARGS: -testLateDeepLinkURL https://bnctestbed.app.link/7HTLJ2jXi3b
           COLD_EXPECT_MARKER: continueUserActivity
         run: |
+          echo late_userActivity > "$RUNNER_TEMP/l1-scenario"
           # Same reason as the hot step below: a stale marker disarms this gate.
           rm -f /tmp/n4-runtime-missing
           rc=0
@@ -324,6 +363,7 @@ jobs:
           H2_EXPECT_RUNTIME: iOS-18-5
           H2_URL: branchtest://open?scenario=H2
         run: |
+          echo hot_uriScheme > "$RUNNER_TEMP/l1-scenario"
           # A marker left by an earlier run would carve out this one too, and
           # it would read as "not run" while asserting nothing.
           rm -f /tmp/h2-runtime-missing
@@ -349,6 +389,7 @@ jobs:
           H2_URL: branchtest://open?scenario=W2
           HOT_SCENARIO: warm_uriScheme
         run: |
+          echo warm_uriScheme > "$RUNNER_TEMP/l1-scenario"
           # Same reason as the hot step: a stale marker disarms this gate.
           rm -f /tmp/w2-runtime-missing
           rc=0
@@ -371,6 +412,7 @@ jobs:
           OUTPUT_DIR: /tmp/ns
           NS_EXPECT_RUNTIME: iOS-18-5
         run: |
+          echo no_stickiness > "$RUNNER_TEMP/l1-scenario"
           # Same reason as hot/warm: a stale marker disarms this gate.
           rm -f /tmp/ns-runtime-missing /tmp/ns-pid-changed
           rc=0
@@ -394,7 +436,10 @@ jobs:
       # Self-test first: a regression in the validator would otherwise surface
       # as a false PASS on the real captures.
       - name: Run L1 validator unit tests
-        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+        id: selftests
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s scripts -p "test_*.py" -v 2>&1 | tee "$RUNNER_TEMP/l1-results/validator-tests.txt"
 
       # continue-on-error so the summary below still runs on a failure — the
       # job is failed explicitly at the end. Each capture is judged against the
@@ -408,6 +453,7 @@ jobs:
           check () {
             echo "::group::$1"
             if ! python3 scripts/validate_l1_logs.py "$2" --scenario "$1" 2>&1 \
+                 | tee "$RUNNER_TEMP/l1-results/validate-$1.txt" \
                  | sed "s/^FAILED:/FAILED: [$1]/" | tee -a /tmp/l1-output.txt; then
               rc=1
             fi
@@ -629,139 +675,99 @@ jobs:
           echo "FAILED: $tag driver failed; see the capture step log" | tee /tmp/ns-output.txt
           exit 1
 
-      # What the gate actually asserted, on the PR page rather than buried in
-      # the job log.
-      - name: Write run summary
+      # The run summary is the report. The upload holds the report and the screenshots; the captures and
+      # the validator output stay on the runner (EMT-4364).
+      - name: Report the results
+        id: report
         if: always()
+        continue-on-error: true
+        env:
+          SIM_NAME: ${{ steps.sim.outputs.name }}
         run: |
+          R="$RUNNER_TEMP/l1-results"
+          mkdir -p "$R"
+          touch "$RUNNER_TEMP/l1-screenshots-stop"
+          sleep 3
+          step () {
+            case "$2" in success) rc=0 ;; failure) rc=1 ;; *) return 0 ;; esac
+            printf '%s  rc=%s  0s  %s\n' "$1" "$rc" "$3"
+          }
+          cp wire-install.txt wire-cold_firstInstall.txt wire-cold_https.txt "$R/" 2>/dev/null || true
+          for d in c2 n1 n3 n4 h2 w2; do
+            if [ -d "/tmp/$d" ]; then cp -R "/tmp/$d" "$R/$d" || true; fi
+            if [ ! -f "/tmp/$d-runtime-missing" ]; then cp "/tmp/$d-driver.txt" "$R/" 2>/dev/null || true; fi
+          done
+          for pair in c2:cold_uriScheme n1:organic_open n3:attribution_none n4:late_userActivity \
+                      h2:hot_uriScheme w2:warm_uriScheme ns:no_stickiness; do
+            id="${pair%%:*}" name="${pair#*:}"
+            cp "/tmp/$id-validate.txt" "$R/validate-$name.txt" 2>/dev/null || true
+            cp "/tmp/$id-markers.txt" "$R/markers-$name.txt" 2>/dev/null || true
+            case "$id" in h2|w2) pin=H2_EXPECT_RUNTIME ;; ns) pin=NS_EXPECT_RUNTIME ;; *) pin=COLD_EXPECT_RUNTIME ;; esac
+            if [ -f "/tmp/$id-runtime-missing" ]; then
+              echo "the runner has no simulator on the runtime $pin pins; measure $name on the new runtime, then update $pin" \
+                > "$R/not-run-$name.txt"
+            fi
+          done
+          ns="${{ steps.ns.outputs.result }}"
+          if [ -n "$ns" ] && [ "$ns" != "not_run" ]; then
+            cp -R /tmp/ns "$R/ns" 2>/dev/null || true
+            cp /tmp/ns-driver.txt "$R/" 2>/dev/null || true
+          elif [ "$ns" = "not_run" ] && [ ! -f /tmp/ns-runtime-missing ]; then
+            sed 's/^\[no_stickiness\] not run: //' /tmp/ns-output.txt > "$R/not-run-no_stickiness.txt" || true
+          fi
           {
-            echo "### Layer 1 — SDK wire validation"
-            echo
-            cat wire-install.txt wire-cold_firstInstall.txt wire-cold_https.txt 2>/dev/null \
-              | grep -o 'Got https://[^ ]*' \
-              | sed 's|.*api2.branch.io||' | sort | uniq -c > /tmp/l1-endpoints.txt || true
-            if [ -s /tmp/l1-endpoints.txt ]; then
-              echo "| endpoint | requests |"
-              echo "| --- | ---: |"
-              awk '{printf "| `%s` | %s |\n", $2, $1}' /tmp/l1-endpoints.txt
-            else
-              echo "No wire requests were captured."
+            echo "xcode: $(xcodebuild -version | tr '\n' ' ')"
+            echo "job status: ${{ job.status }}"
+            echo "started: $(cat "$RUNNER_TEMP/l1-started" 2>/dev/null)"
+            step "L1: vendor guard (git grep)" "${{ steps.vendor.outcome }}" vendor-guard.txt
+            step "L1: build TestBed for testing" "${{ steps.build.outcome }}" build.txt
+            step "L1: associated-domains entitlement" "${{ steps.entitlement.outcome }}" entitlement.txt
+            step "L1: [TestHook] literal in binary" "${{ steps.testhook.outcome }}" testhook.txt
+            step "L1: capture install" "${{ steps.installcapture.outcome }}" capture-install.log
+            step "L1: capture cold_firstInstall" "${{ steps.c3capture.outcome }}" capture-cold_firstInstall.log
+            step "L1: capture cold_https" "${{ steps.c1capture.outcome }}" capture-cold_https.log
+            if [ ! -f /tmp/c2-runtime-missing ]; then step "L1: capture cold_uriScheme" "${{ steps.c2capture.outcome }}" c2-driver.txt; fi
+            if [ ! -f /tmp/n1-runtime-missing ]; then step "L1: capture organic_open" "${{ steps.n1capture.outcome }}" n1-driver.txt; fi
+            if [ ! -f /tmp/n3-runtime-missing ]; then step "L1: capture attribution_none" "${{ steps.n3capture.outcome }}" n3-driver.txt; fi
+            if [ ! -f /tmp/n4-runtime-missing ]; then step "L1: capture late_userActivity" "${{ steps.n4capture.outcome }}" n4-driver.txt; fi
+            if [ ! -f /tmp/h2-runtime-missing ]; then step "L1: capture hot_uriScheme" "${{ steps.h2capture.outcome }}" h2-driver.txt; fi
+            if [ ! -f /tmp/w2-runtime-missing ]; then step "L1: capture warm_uriScheme" "${{ steps.w2capture.outcome }}" w2-driver.txt; fi
+            # The validate steps' exit codes, so a checker that crashed or gave no verdict fails its scenario.
+            if [ ! -f /tmp/c2-runtime-missing ]; then step "L1: validate cold_uriScheme" "${{ steps.c2.outcome }}" validate-cold_uriScheme.txt; fi
+            if [ ! -f /tmp/n1-runtime-missing ]; then step "L1: validate organic_open" "${{ steps.n1.outcome }}" validate-organic_open.txt; fi
+            if [ ! -f /tmp/n3-runtime-missing ]; then step "L1: validate attribution_none" "${{ steps.n3.outcome }}" validate-attribution_none.txt; fi
+            if [ ! -f /tmp/n4-runtime-missing ]; then step "L1: validate late_userActivity" "${{ steps.n4.outcome }}" validate-late_userActivity.txt; fi
+            if [ ! -f /tmp/h2-runtime-missing ]; then step "L1: validate hot_uriScheme" "${{ steps.h2.outcome }}" validate-hot_uriScheme.txt; fi
+            if [ ! -f /tmp/w2-runtime-missing ]; then step "L1: validate warm_uriScheme" "${{ steps.w2.outcome }}" validate-warm_uriScheme.txt; fi
+            if [ -n "$ns" ] && [ "$ns" != "not_run" ]; then
+              step "L1: no_stickiness driver and checker" "${{ steps.nscapture.outcome }}" ns-driver.txt
             fi
-            echo
-            echo "Scenario coverage:"
-            echo
-            echo "| scenario group | status |"
-            echo "| --- | --- |"
-            no_runtime="the runner has no simulator on the expected runtime"
-            if [ -f /tmp/c2-runtime-missing ]; then
-              c2_text="cold_uriScheme not run: $no_runtime"
-            elif [ "${{ steps.c2.outcome }}" = "success" ]; then
-              c2_text="cold_uriScheme pass"
-            elif [ "${{ steps.c2.outcome }}" = "failure" ]; then
-              c2_text="cold_uriScheme fail, see failures below"
-            else
-              c2_text="cold_uriScheme not run"
-            fi
-            if [ -f /tmp/n1-runtime-missing ]; then
-              n1_text="organic_open not run: $no_runtime"
-            elif [ "${{ steps.n1.outcome }}" = "success" ]; then
-              n1_text="organic_open pass"
-            elif [ "${{ steps.n1.outcome }}" = "failure" ]; then
-              n1_text="organic_open fail, see failures below"
-            else
-              n1_text="organic_open not run"
-            fi
-            if [ -f /tmp/n3-runtime-missing ]; then
-              n3_text="attribution_none not run: $no_runtime"
-            elif [ "${{ steps.n3.outcome }}" = "success" ]; then
-              n3_text="attribution_none pass"
-            elif [ "${{ steps.n3.outcome }}" = "failure" ]; then
-              n3_text="attribution_none fail, see failures below"
-            else
-              n3_text="attribution_none not run"
-            fi
-            if [ -f /tmp/n4-runtime-missing ]; then
-              n4_text="late_userActivity not run: $no_runtime"
-            elif [ "${{ steps.n4.outcome }}" = "success" ]; then
-              n4_text="late_userActivity pass"
-            elif [ "${{ steps.n4.outcome }}" = "failure" ]; then
-              n4_text="late_userActivity fail, see failures below"
-            else
-              n4_text="late_userActivity not run"
-            fi
-            if [ "${{ steps.ns.outputs.result }}" = "pass" ]; then
-              ns_text="no_stickiness pass"
-            elif [ "${{ steps.ns.outputs.result }}" = "fail" ]; then
-              ns_text="no_stickiness fail, see failures below"
-            elif [ -f /tmp/ns-runtime-missing ]; then
-              ns_text="no_stickiness not run: $no_runtime"
-            elif [ -z "${{ steps.ns.outputs.result }}" ]; then
-              ns_text="no_stickiness not reached"
-            else
-              ns_text="no_stickiness not run: the runner killed the backgrounded process"
-            fi
-            if [ "${{ steps.validate.outcome }}" = "success" ]; then
-              echo "| Cold | cold_https and cold_firstInstall pass; $c2_text |"
-              echo "| Negative and guards | install passes, $n1_text, $n3_text, $ns_text, $n4_text |"
-            else
-              echo "| Cold | see failures below; $c2_text |"
-              echo "| Negative and guards | $n1_text, $n3_text, $ns_text, $n4_text |"
-            fi
-            hot_defer="hot_https_foreground not run: a GitHub runner does not route Universal Links to the simulator"
-            hot_retake="measure hot_uriScheme on the new runtime, then update H2_EXPECT_RUNTIME"
-            warm_defer="warm_https_onNewIntent not run: a GitHub runner does not route Universal Links to the simulator (EMT-4446)"
-            warm_retake="measure warm_uriScheme on the new runtime, then update H2_EXPECT_RUNTIME"
-            if [ -f /tmp/w2-runtime-missing ]; then
-              echo "| Warm | warm_uriScheme not run: $no_runtime ($warm_retake); $warm_defer |"
-            elif [ "${{ steps.w2.outcome }}" = "success" ]; then
-              echo "| Warm | warm_uriScheme pass (at most 2 opens until the SDK fix); $warm_defer |"
-            elif [ "${{ steps.w2.outcome }}" = "failure" ]; then
-              echo "| Warm | warm_uriScheme fail, see failures below; $warm_defer |"
-            else
-              echo "| Warm | warm_uriScheme not run; $warm_defer |"
-            fi
-            if [ -f /tmp/h2-runtime-missing ]; then
-              echo "| Hot | hot_uriScheme not run: $no_runtime ($hot_retake); $hot_defer |"
-            elif [ "${{ steps.h2.outcome }}" = "success" ]; then
-              echo "| Hot | hot_uriScheme pass; $hot_defer |"
-            elif [ "${{ steps.h2.outcome }}" = "failure" ]; then
-              echo "| Hot | hot_uriScheme fail, see failures below; $hot_defer |"
-            else
-              echo "| Hot | hot_uriScheme not run; $hot_defer |"
-            fi
-            echo
-            if [ "${{ steps.validate.outcome }}" = "success" ] && [ "${{ steps.h2.outcome }}" = "success" ] && [ "${{ steps.w2.outcome }}" = "success" ] && [ "${{ steps.ns.outcome }}" = "success" ] && [ "${{ steps.c2.outcome }}" = "success" ] && [ "${{ steps.n1.outcome }}" = "success" ] && [ "${{ steps.n3.outcome }}" = "success" ] && [ "${{ steps.n4.outcome }}" = "success" ]; then
-              skipped=""
-              if [ -f /tmp/c2-runtime-missing ]; then skipped="cold_uriScheme"; fi
-              if [ -f /tmp/n1-runtime-missing ]; then skipped="${skipped:+$skipped and }organic_open"; fi
-              if [ -f /tmp/n3-runtime-missing ]; then skipped="${skipped:+$skipped and }attribution_none"; fi
-              if [ -f /tmp/n4-runtime-missing ]; then skipped="${skipped:+$skipped and }late_userActivity"; fi
-              if [ -f /tmp/h2-runtime-missing ]; then skipped="${skipped:+$skipped and }hot_uriScheme"; fi
-              if [ -f /tmp/w2-runtime-missing ]; then skipped="${skipped:+$skipped and }warm_uriScheme"; fi
-              if [ "${{ steps.ns.outputs.result }}" = "not_run" ]; then skipped="${skipped:+$skipped and }no_stickiness"; fi
-              echo "Result: **PASS**${skipped:+ ($skipped not run)}"
-            else
-              echo "Result: **FAIL**"
-              echo
-              echo '```'
-              cat /tmp/l1-output.txt /tmp/c2-output.txt /tmp/n1-output.txt /tmp/n3-output.txt /tmp/n4-output.txt /tmp/h2-output.txt /tmp/w2-output.txt /tmp/ns-output.txt 2>/dev/null | grep '^FAILED:' || echo "(no FAILED lines; see the job log)"
-              echo '```'
-              # Only the run_l1_instrumented captures are rendered; the
-              # hot_uriScheme captures stay in /tmp/h2 and off the page.
-              if [ "${{ steps.validate.outcome }}" != "success" ]; then
-                echo
-                echo "<details><summary>Captured wire log</summary>"
-                echo
-                echo '```'
-                cat wire-install.txt wire-cold_firstInstall.txt wire-cold_https.txt \
-                  > /tmp/l1-all.txt 2>/dev/null || true
-                if [ -s /tmp/l1-all.txt ]; then head -c 40000 /tmp/l1-all.txt; echo; else echo "(no capture was produced)"; fi
-                echo '```'
-                echo
-                echo "</details>"
-              fi
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+            step "L1: validator self-tests" "${{ steps.selftests.outcome }}" validator-tests.txt
+            echo "finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$R/SUMMARY.txt"
+          python3 scripts/collect_results.py "$R" --l1-simulator "$SIM_NAME" --out "$R/report"
+          cat "$R/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # "Report the results" is continue-on-error, so when collect_results.py or a command before it exits
+      # non-zero, the run summary is left empty. This says why.
+      - name: Write to the run summary that "Report the results" failed
+        if: always() && steps.report.outcome == 'failure'
+        run: |
+          echo "**No test results report.** The \"Report the results\" step exited non-zero: collect_results.py or a command before it failed. Its log has the error. This does not change the job's result." >> "$GITHUB_STEP_SUMMARY"
+
+      # Same fork condition as the job's other uploads; a fork's pull request still gets the run summary.
+      - name: Upload the report
+        if: always() && steps.report.outcome == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: l1-report
+          path: |
+            ${{ runner.temp }}/l1-results/report.html
+            ${{ runner.temp }}/l1-results/report.md
+            ${{ runner.temp }}/l1-results/results.json
+            ${{ runner.temp }}/l1-results/screenshots/
+          if-no-files-found: ignore
 
       - name: Fail the job if validation failed
         if: steps.validate.outcome == 'failure'

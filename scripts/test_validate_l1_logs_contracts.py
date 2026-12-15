@@ -350,7 +350,7 @@ class ColdUriSchemeWiringTests(unittest.TestCase):
         self.assertEqual(workflow.count(f"COLD_URL: {COLD_SCHEME_URL}"), 2)
         self.assertEqual(workflow.count('- "scripts/run_cold_launch.sh"'), 2)
         self.assertIn("if: steps.c2.outcome == 'failure'", workflow)
-        self.assertIn("$c2_text", self._step(workflow, "Write run summary"))
+        self.assertIn("steps.c2capture.outcome", self._step(workflow, "Report the results"))
 
 
 class OrganicOpenContractTests(unittest.TestCase):
@@ -444,8 +444,9 @@ class NegativeScenarioWiringTests(unittest.TestCase):
         )
         self.assertIn("steps.n3capture.outcome", step)
         self.assertIn("if: steps.n3.outcome == 'failure'", workflow)
-        summary = self._step(workflow, "Write run summary")
-        self.assertIn("$n1_text, $n3_text", summary)
+        report = self._step(workflow, "Report the results")
+        self.assertIn("steps.n1capture.outcome", report)
+        self.assertIn("steps.n3capture.outcome", report)
 
     def test_the_testbed_sets_the_level_before_the_launch_call(self):
         app_delegate = self._read("Branch-TestBed", "Branch-TestBed", "AppDelegate.m")
@@ -563,8 +564,7 @@ class LateUserActivityWiringTests(unittest.TestCase):
         self.assertIn('--url "$LATE_URL"', step)
         self.assertIn(f"-testLateDeepLinkURL {LATE_URL}", capture)
         self.assertIn("if: steps.n4.outcome == 'failure'", workflow)
-        summary = self._step(workflow, "Write run summary")
-        self.assertIn("$ns_text, $n4_text |", summary)
+        self.assertIn("steps.n4capture.outcome", self._step(workflow, "Report the results"))
 
     def test_the_testbed_delivers_the_late_link_after_an_open_completes(self):
         testbed = ("Branch-TestBed", "Branch-TestBed")
@@ -660,19 +660,15 @@ class WarmHttpsOnNewIntentContractTests(unittest.TestCase):
 
 
 class WarmHttpsWiringTests(unittest.TestCase):
-    """W1 is checked locally; the workflow must say why it does not run it."""
+    """W1 is checked locally; the workflow does not run it (docs/testing.md says why)."""
 
     def _read(self, *parts):
         with open(os.path.join(REPO_ROOT, *parts)) as f:
             return f.read()
 
-    def test_the_warm_row_names_w1_as_not_run_on_ci(self):
+    def test_the_workflow_does_not_capture_w1(self):
         workflow = self._read(".github", "workflows", "layer1-logger-tests.yml")
-        self.assertIn(
-            'warm_defer="warm_https_onNewIntent not run: a GitHub runner does not route Universal Links '
-            'to the simulator (EMT-4446)"',
-            workflow,
-        )
+        self.assertNotIn("HOT_SCENARIO: warm_https_onNewIntent", workflow)
         self.assertNotIn("warm_https_onNewIntent not implemented", workflow)
 
     def test_the_driver_runs_w1_warm_and_gates_on_markers(self):
