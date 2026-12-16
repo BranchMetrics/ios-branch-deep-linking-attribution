@@ -361,6 +361,7 @@
 
 // TODO: rethink this test as these values are not set in a freshly instantiated prefHelper
 - (void)testClearTrackingInformation {
+    self.prefHelper.anonID = [NSUUID UUID].UUIDString;
     [self.prefHelper clearTrackingInformation];
     
     XCTAssertNil(self.prefHelper.sessionID);

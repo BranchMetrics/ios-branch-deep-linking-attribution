@@ -33,7 +33,7 @@
 @property (nonatomic, assign, readwrite) BOOL isRealHardwareId;
 
 // Branch-generated UUID persisted under bnc_anon_id, sent as `custom_vendor_id`.
-// Read from storage on every access, and regenerated if storage was cleared.
+// Read from storage on every access. Regenerated if storage was cleared or holds a value that is not a UUID.
 @property (nonatomic, copy, readonly) NSString *anonId;
 
 /*

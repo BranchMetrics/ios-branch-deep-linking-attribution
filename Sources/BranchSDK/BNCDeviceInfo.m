@@ -61,11 +61,12 @@
     }
 }
 
-// Returns the persisted Branch-generated anon ID, creating and saving a new UUID if none exists.
+// Returns the persisted Branch-generated anon ID. Creates and saves a new UUID if none is stored
+// or the stored value is not a UUID.
 - (NSString *)anonId {
     @synchronized (self) {
         NSString *tmp = [BNCPreferenceHelper sharedInstance].anonID;
-        if (!tmp) {
+        if (!tmp || ![[NSUUID alloc] initWithUUIDString:tmp]) {
             tmp = [NSUUID UUID].UUIDString;
             [BNCPreferenceHelper sharedInstance].anonID = tmp;
         }

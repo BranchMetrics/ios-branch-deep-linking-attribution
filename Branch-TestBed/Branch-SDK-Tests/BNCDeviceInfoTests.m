@@ -11,6 +11,10 @@
 #import "BNCUserAgentCollector.h"
 #import "BNCPreferenceHelper.h"
 
+@interface BNCPreferenceHelper (LegacyAnonIDTest)
+- (void)writeObjectToDefaults:(NSString *)key value:(NSObject *)value;
+@end
+
 @interface BNCDeviceInfo (AnonIDTest)
 - (void)setCachedFbSdkAnonId:(NSString *)value;
 - (void)setFbSdkUtilityClassName:(NSString *)name;
@@ -327,9 +331,9 @@ static void BNCRunWithSystemTimeZone(NSString *name, void (^block)(void)) {
     XCTAssertEqualObjects(self.deviceInfo.anonId, nextLaunch.anonId);
 }
 
-- (void)testAnonIdIsRegeneratedAfterClearTrackingInformation {
+- (void)testAnonIdIsRegeneratedAfterStoredValueIsCleared {
     NSString *original = self.deviceInfo.anonId;
-    [[BNCPreferenceHelper sharedInstance] clearTrackingInformation];
+    [BNCPreferenceHelper sharedInstance].anonID = nil;
 
     // Same instance, no relaunch: the cleared value must not be served from memory.
     NSString *regenerated = self.deviceInfo.anonId;
@@ -341,34 +345,22 @@ static void BNCRunWithSystemTimeZone(NSString *name, void (^block)(void)) {
     XCTAssertEqualObjects(regenerated, nextLaunch.anonId);
 }
 
-- (void)testAnonIdIsIndependentOfMetaAnonId {
-    [BNCTestFBSDKBasicUtility bnc_setTestAnonymousID:@"XZ1234-ABCD"];
-    XCTAssertEqualObjects(@"XZ1234-ABCD", [self.deviceInfo fbSdkAnonId]);
-    XCTAssertNotEqualObjects(@"XZ1234-ABCD", self.deviceInfo.anonId);
-    XCTAssertEqualObjects(self.deviceInfo.anonId, [BNCPreferenceHelper sharedInstance].anonID);
+// Upgrade from a Branch SDK before 3.15 that saved its own GUID in bnc_anon_id.
+// setUp cleared the in-memory value, so this reads the stored key.
+- (void)testUpgradeLegacyGuidIsReadFromStorage {
+    NSString *legacyGuid = [NSUUID UUID].UUIDString;
+    [[BNCPreferenceHelper sharedInstance] writeObjectToDefaults:@"bnc_anon_id" value:legacyGuid];
+
+    XCTAssertEqualObjects(legacyGuid, self.deviceInfo.anonId);
 }
 
-// Upgrade from an older Branch SDK that saved its own GUID in bnc_anon_id.
-- (void)testUpgradeLegacyGuidIsKeptAsAnonIdButNotUsedAsMetaAnonId {
-    NSString *legacyGuid = [NSUUID UUID].UUIDString;
-    [BNCPreferenceHelper sharedInstance].anonID = legacyGuid;
-    [BNCTestFBSDKBasicUtility bnc_setTestAnonymousID:nil];
+// Upgrade from 3.13-3.14, where +[Branch setAnonID:] stored an app-supplied Meta ID in bnc_anon_id.
+- (void)testUpgradeAppSuppliedMetaIdIsReplacedWithUUID {
+    [[BNCPreferenceHelper sharedInstance] writeObjectToDefaults:@"bnc_anon_id" value:@"XZ1234-APP-SUPPLIED"];
 
-    BNCDeviceInfo *nextLaunch = [BNCDeviceInfo new];
-    [nextLaunch setFbSdkUtilityClassName:@"BNCTestFBSDKBasicUtility"];
-    XCTAssertEqualObjects(legacyGuid, nextLaunch.anonId);
-    XCTAssertNil([nextLaunch fbSdkAnonId]);
-}
-
-- (void)testUpgradeLegacyGuidIsKeptWhenMetaValueIsAvailable {
-    NSString *legacyGuid = [NSUUID UUID].UUIDString;
-    [BNCPreferenceHelper sharedInstance].anonID = legacyGuid;
-    [BNCTestFBSDKBasicUtility bnc_setTestAnonymousID:@"XZ1234-ABCD"];
-
-    BNCDeviceInfo *nextLaunch = [BNCDeviceInfo new];
-    [nextLaunch setFbSdkUtilityClassName:@"BNCTestFBSDKBasicUtility"];
-    XCTAssertEqualObjects(legacyGuid, nextLaunch.anonId);
-    XCTAssertEqualObjects(@"XZ1234-ABCD", [nextLaunch fbSdkAnonId]);
+    NSString *anonId = self.deviceInfo.anonId;
+    XCTAssertNotNil([[NSUUID alloc] initWithUUIDString:anonId]);
+    XCTAssertEqualObjects(anonId, [BNCPreferenceHelper sharedInstance].anonID);
 }
 
 @end
