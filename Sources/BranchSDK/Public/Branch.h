@@ -65,12 +65,13 @@ NS_ASSUME_NONNULL_BEGIN
 /**
  Key in an `NSError`'s `userInfo` dictionary whose value is an `NSNumber` wrapping a `BOOL`.
 
- A value of `YES` means the failure is transient and retrying may succeed (network timeouts,
- connection resets, HTTP 5xx). The SDK retries transient network failures automatically before
- surfacing the error, so a retryable error indicates the automatic retries were already exhausted.
+ A value of `YES` means the failure is transient and retrying may succeed: transient network
+ failures (timeouts, lost or refused connections, no connectivity) and HTTP 5xx, 408 and 429. The
+ SDK retries transient network failures and HTTP 5xx automatically before surfacing the error, but
+ does not retry HTTP 408 or 429.
 
- A value of `NO` means the failure is a configuration or authorization problem (HTTP 400, invalid
- key, attribution level none) and retrying will not help.
+ A value of `NO` means retrying will not help: other HTTP 4xx, an invalid configuration, attribution
+ level NONE, and requests blocked by an ad blocker.
 
  ```
  BranchLinkBuilder *builder = [[BranchLinkBuilder alloc] init];
@@ -83,6 +84,34 @@ NS_ASSUME_NONNULL_BEGIN
  ```
 */
 FOUNDATION_EXPORT NSString * const BNCErrorIsRetryableKey;
+
+/// Error domain of errors that carry a `BNCErrorCode`.
+FOUNDATION_EXPORT NSString * const BNCErrorDomain;
+
+/// Codes of errors in `BNCErrorDomain`.
+typedef NS_ENUM(NSInteger, BNCErrorCode) {
+    BNCInitError                    = 1000,
+    BNCDuplicateResourceError       = 1001,
+    BNCBadRequestError              = 1003,
+    BNCServerProblemError           = 1004,
+    BNCNetworkServiceInterfaceError = 1007,
+    BNCContentIdentifierError       = 1009,
+    BNCSpotlightNotAvailableError   = 1010,
+    BNCSpotlightTitleError          = 1011,
+    BNCSpotlightIdentifierError     = 1013,
+    BNCSpotlightPublicIndexError    = 1014,
+    BNCAttributionLevelNoneError        = 1015,
+    BNCGeneralError                 = 1016, // General Branch SDK Error
+    BNCDNSAdBlockerError                 = 1017,
+    BNCVPNAdBlockerError                 = 1018,
+    // Reflection and Google ODM Related Errors
+    BNCClassNotFoundError                = 1019,
+    BNCMethodNotFoundError               = 1020,
+    BNCInvalidConfigurationError         = 1022,
+    BNCRequestTimeoutError               = 1023,
+    BNCRateLimitedError                  = 1024,
+    BNCHighestError
+};
 
 #pragma mark Branch Link Features
 

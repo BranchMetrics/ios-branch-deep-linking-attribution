@@ -7,6 +7,7 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <objc/runtime.h>
 #import "Branch.h"
 #import "BranchQRCode.h"
 #import "BNCQRCodeCache.h"
@@ -18,8 +19,32 @@
 + (void)resetBranchKey;
 @end
 
-@interface BranchQRCodeTests : XCTestCase
+// Fails every QR code request with the error the test sets.
+static NSError *gQRCodeStubError = nil;
 
+@interface BranchQRCodeFailingURLProtocol : NSURLProtocol
+@end
+
+@implementation BranchQRCodeFailingURLProtocol
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return gQRCodeStubError != nil && [request.URL.path hasSuffix:@"/v1/qr-code"];
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
+- (void)startLoading {
+    [self.client URLProtocol:self didFailWithError:gQRCodeStubError];
+}
+
+- (void)stopLoading { }
+
+@end
+
+@interface BranchQRCodeTests : XCTestCase
+@property (nonatomic, assign) IMP originalVPNImplementation;
 @end
 
 @implementation BranchQRCodeTests
@@ -31,6 +56,13 @@
 }
 
 - (void)tearDown {
+    [NSURLProtocol unregisterClass:[BranchQRCodeFailingURLProtocol class]];
+    gQRCodeStubError = nil;
+    if (self.originalVPNImplementation) {
+        Method method = class_getClassMethod([NSError class], NSSelectorFromString(@"isConnectedToVPN"));
+        method_setImplementation(method, self.originalVPNImplementation);
+        self.originalVPNImplementation = NULL;
+    }
     [self initializeBranch];
     [super tearDown];
 }
@@ -59,6 +91,83 @@
 
     [self waitForExpectationsWithTimeout:5 handler:nil];
 }
+
+#pragma mark - Ad blockers
+
+// Replaces +[NSError isConnectedToVPN] with a fixed answer until tearDown.
+- (void)forceVPNConnected:(BOOL)connected {
+    Method method = class_getClassMethod([NSError class], NSSelectorFromString(@"isConnectedToVPN"));
+    XCTAssertTrue(method != NULL);
+    IMP previous = method_setImplementation(method, imp_implementationWithBlock(^BOOL(id receiver) {
+        return connected;
+    }));
+    if (!self.originalVPNImplementation) {
+        self.originalVPNImplementation = previous;
+    }
+}
+
+// Requests a QR code with link properties no other test uses, so the QR code cache cannot answer.
+- (NSError *)qrCodeErrorForTransportError:(NSError *)transportError {
+    gQRCodeStubError = transportError;
+    [NSURLProtocol registerClass:[BranchQRCodeFailingURLProtocol class]];
+
+    BranchLinkProperties *linkProperties = [BranchLinkProperties new];
+    linkProperties.channel = [NSUUID UUID].UUIDString;
+
+    XCTestExpectation *expectation = [self expectationWithDescription:@"QR code completion"];
+    __block NSData *deliveredQRCode = nil;
+    __block NSError *deliveredError = nil;
+    [[BranchQRCode new] getQRCodeAsData:[BranchUniversalObject new]
+                         linkProperties:linkProperties
+                             completion:^(NSData * _Nullable qrCode, NSError * _Nullable error) {
+        deliveredQRCode = qrCode;
+        deliveredError = error;
+        [expectation fulfill];
+    }];
+    [self waitForExpectationsWithTimeout:10 handler:nil];
+
+    XCTAssertNil(deliveredQRCode);
+    return deliveredError;
+}
+
+- (void)testDNSAdBlockerCallsCompletion {
+    NSError *cfError = [NSError errorWithDomain:(NSString *)kCFErrorDomainCFNetwork code:-1000 userInfo:nil];
+    NSError *transportError = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadURL userInfo:@{
+        NSUnderlyingErrorKey: cfError,
+        @"_kCFStreamErrorDomainKey": @1,
+        @"_kCFStreamErrorCodeKey": @22,
+    }];
+
+    NSError *error = [self qrCodeErrorForTransportError:transportError];
+
+    XCTAssertEqualObjects(error.domain, BNCErrorDomain);
+    XCTAssertEqual(error.code, BNCDNSAdBlockerError);
+    XCTAssertFalse([error.userInfo[BNCErrorIsRetryableKey] boolValue]);
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    XCTAssertEqualObjects(underlying.domain, NSURLErrorDomain);
+    XCTAssertEqual(underlying.code, NSURLErrorBadURL);
+}
+
+- (void)testVPNAdBlockerCallsCompletion {
+    [self forceVPNConnected:YES];
+    NSError *cfError = [NSError errorWithDomain:(NSString *)kCFErrorDomainCFNetwork code:-1004 userInfo:nil];
+    NSError *transportError = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:@{
+        NSUnderlyingErrorKey: cfError,
+        @"_kCFStreamErrorDomainKey": @1,
+        @"_kCFStreamErrorCodeKey": @61,
+    }];
+
+    NSError *error = [self qrCodeErrorForTransportError:transportError];
+
+    XCTAssertEqualObjects(error.domain, BNCErrorDomain);
+    XCTAssertEqual(error.code, BNCVPNAdBlockerError);
+    XCTAssertFalse([error.userInfo[BNCErrorIsRetryableKey] boolValue]);
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    XCTAssertEqualObjects(underlying.domain, NSURLErrorDomain);
+    XCTAssertEqual(underlying.code, NSURLErrorCannotConnectToHost);
+}
+
+#pragma mark - Live network
 
 - (void)testNormalQRCodeDataWithAllSettings {
     XCTestExpectation *expectation = [self expectationWithDescription:@"Fetching QR Code"];

@@ -58,6 +58,13 @@ Read this before porting anything across the two lines.
     recently registered scene callback, or the launch-options callback when no scene has one, with
     a nil scene. No other open calls it: not the attributed open that follows a resolved link, not
     the organic open after a no-link resolve, and not a manual `sendOpen`.
+11. **Error codes are public.** On `master`, `BNCErrorCode` is declared in the private
+    `NSError+Branch.h`, and the `io.branch.sdk.error` domain is only a string literal. Here the
+    `BNCErrorCode` enum and a `BNCErrorDomain` constant are in the public `Branch.h`, next to
+    `BNCErrorIsRetryableKey`, so SPM, Xcode framework and CocoaPods apps all see them. Two codes are
+    new: `BNCRequestTimeoutError` (1023) and `BNCRateLimitedError` (1024). Four unused codes are
+    removed: `BNCNilLogError` (1005), `BNCVersionError` (1006), `BNCInvalidNetworkPublicKeyError`
+    (1008) and `BNCODCConversionManagerError` (1021). No remaining code is renumbered.
 
 ## How the session state came out
 

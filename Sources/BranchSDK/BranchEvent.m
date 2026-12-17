@@ -253,11 +253,15 @@ BranchStandardEvent BranchStandardEventOptOut                 = @"OPT_OUT";
         return;
     }
     
-    // logEvent requests without a completion are automatically retried later
     if (completion != nil && [[BNCReachability shared] reachabilityStatus] == nil) {
         if (completion) {
-            NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"No connectivity"];
-            completion(NO, error);
+            NSError *connectivityError = [NSError errorWithDomain:NSURLErrorDomain
+                                                             code:NSURLErrorNotConnectedToInternet
+                                                         userInfo:@{
+                NSLocalizedDescriptionKey: @"The Internet connection appears to be offline.",
+                NSLocalizedFailureReasonErrorKey: @"No connectivity"
+            }];
+            completion(NO, [NSError branchErrorByAnnotatingRetryable:connectivityError]);
         }
         return;
     }
