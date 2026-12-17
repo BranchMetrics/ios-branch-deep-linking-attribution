@@ -680,7 +680,7 @@ static NSString *bnc_branchKey = nil;
 }
 
 + (void)setAnonID:(NSString *)anonID {
-    [[BranchLogger shared] logWarning:@"setAnonID: is deprecated and the provided value will not be used. Branch now reads the Meta Anon ID directly from the Meta (Facebook) SDK. Link the Facebook SDK in your app so Branch can fetch it automatically." error:nil];
+    [[BranchLogger shared] logWarning:@"setAnonID: is deprecated and the provided value will not be used. Branch reads the Meta Anon ID from the Meta (Facebook) SDK and sends it as anon_id; link the Facebook SDK in your app so Branch can fetch it automatically. Branch generates its own anonymous ID and sends it as custom_vendor_id." error:nil];
 }
 
 - (void)setConsumerProtectionAttributionLevel:(BranchAttributionLevel)level {

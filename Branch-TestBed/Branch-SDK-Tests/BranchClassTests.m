@@ -368,10 +368,7 @@
     [Branch setAnonID:@""];
 #pragma clang diagnostic pop
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     XCTAssertNotEqualObjects(@"static-test-anon-id-12345", [BNCPreferenceHelper sharedInstance].anonID);
-#pragma clang diagnostic pop
 }
 
 - (void)testHandleDeepLink_UniversalLinkWithBranchReferrer_ReturnsYes {

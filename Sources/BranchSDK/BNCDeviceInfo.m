@@ -61,6 +61,19 @@
     }
 }
 
+// Returns the persisted Branch-generated anon ID. Creates and saves a new UUID if none is stored
+// or the stored value is not a UUID.
+- (NSString *)anonId {
+    @synchronized (self) {
+        NSString *tmp = [BNCPreferenceHelper sharedInstance].anonID;
+        if (!tmp || ![[NSUUID alloc] initWithUUIDString:tmp]) {
+            tmp = [NSUUID UUID].UUIDString;
+            [BNCPreferenceHelper sharedInstance].anonID = tmp;
+        }
+        return tmp;
+    }
+}
+
 // Returns +[FBSDKBasicUtility anonymousID] via reflection, or nil if the Meta SDK is not present.
 - (NSString *)readFbSdkAnonIdFromMetaSDK {
     Class cls = NSClassFromString(self.fbSdkUtilityClassName);

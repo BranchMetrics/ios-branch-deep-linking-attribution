@@ -32,6 +32,10 @@
 @property (nonatomic, copy, readwrite) NSString *hardwareIdType;
 @property (nonatomic, assign, readwrite) BOOL isRealHardwareId;
 
+// Branch-generated UUID persisted under bnc_anon_id, sent as `custom_vendor_id`.
+// Read from storage on every access. Regenerated if storage was cleared or holds a value that is not a UUID.
+@property (nonatomic, copy, readonly) NSString *anonId;
+
 /*
  Meta (FBSDK) anonymous ID, sent as `anon_id`. Read once per launch from +[FBSDKBasicUtility anonymousID]
  and cached in memory. Returns nil if the Meta SDK is not present or the value does not start with "XZ".

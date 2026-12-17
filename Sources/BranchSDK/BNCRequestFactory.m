@@ -620,8 +620,9 @@
             }
         }
         
-        if ([self shouldIncludeFbSdkAnonId]) {
+        if ([self shouldIncludeAnonymousIds]) {
             [dictionary bnc_safeSetObject:[self.deviceInfo fbSdkAnonId] forKey:BRANCH_REQUEST_KEY_ANON_ID];
+            [dictionary bnc_safeSetObject:self.deviceInfo.anonId forKey:BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID];
         }
         [dictionary bnc_safeSetObject:self.deviceInfo.localIPAddress forKey:@"local_ip"];
 
@@ -667,8 +668,8 @@
     return dictionary;
 }
 
-// Returns NO at attribution level None, YES otherwise or when the level is unset.
-- (BOOL)shouldIncludeFbSdkAnonId {
+// Whether anon_id and custom_vendor_id are sent. Returns NO at attribution level None, YES otherwise or when the level is unset.
+- (BOOL)shouldIncludeAnonymousIds {
     if (![self.preferenceHelper attributionLevelInitialized]) {
         return YES;
     }
@@ -709,8 +710,9 @@
                 [self safeSetValue:self.deviceInfo.vendorId forKey:BRANCH_REQUEST_KEY_IOS_VENDOR_ID onDict:dict];
             }
             
-            if ([self shouldIncludeFbSdkAnonId]) {
+            if ([self shouldIncludeAnonymousIds]) {
                 [self safeSetValue:[self.deviceInfo fbSdkAnonId] forKey:BRANCH_REQUEST_KEY_ANON_ID onDict:dict];
+                [self safeSetValue:self.deviceInfo.anonId forKey:BRANCH_REQUEST_KEY_CUSTOM_VENDOR_ID onDict:dict];
             }
             
             [self safeSetValue:[self.deviceInfo localIPAddress] forKey:@"local_ip" onDict:dict];

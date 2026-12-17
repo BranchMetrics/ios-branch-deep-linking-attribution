@@ -65,6 +65,7 @@
     XCTAssertEqualObjects(frameworks[FRAMEWORK_AD_FIREBASE_CRASHLYTICS], @(YES));
     XCTAssertEqualObjects(frameworks[FRAMEWORK_AD_SAFARI_SERVICES], @(NO));
     XCTAssertEqualObjects(frameworks[FRAMEWORK_AD_APP_ADS_ONDEVICE_CONVERSION], @(NO));
+    XCTAssertEqualObjects(frameworks[FRAMEWORK_META_SDK_BASICS], @(YES));
     
 }
 
@@ -94,6 +95,7 @@
     XCTAssertEqualObjects(frameworks[FRAMEWORK_AD_FIREBASE_CRASHLYTICS], @(YES));
     XCTAssertEqualObjects(frameworks[FRAMEWORK_AD_SAFARI_SERVICES], @(NO));
     XCTAssertEqualObjects(frameworks[FRAMEWORK_AD_APP_ADS_ONDEVICE_CONVERSION], @(NO));
+    XCTAssertEqualObjects(frameworks[FRAMEWORK_META_SDK_BASICS], @(YES));
     
 }
 
