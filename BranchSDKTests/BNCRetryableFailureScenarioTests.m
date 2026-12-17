@@ -10,6 +10,7 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <objc/runtime.h>
 #import "Branch.h"
 #import "BranchConfiguration.h"
 #import "BranchEvent.h"
@@ -169,6 +170,7 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
 @property (nonatomic, copy) NSString *savedReferringURL;
 @property (nonatomic, copy) NSString *savedSessionParams;
 @property (nonatomic, assign) BOOL savedDropURLOpen;
+@property (nonatomic, assign) IMP originalVPNImplementation;
 @end
 
 @implementation BNCRetryableFailureScenarioTests
@@ -223,6 +225,7 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
 }
 
 - (void)tearDown {
+    [self restoreVPNState];
     [BranchRequestOpen releaseOpenResponseLock];
     [BranchRequestDeepLink releaseDeepLinkResponseLock];
     [self.testQueue.operationQueue cancelAllOperations];
@@ -256,6 +259,47 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
 }
 
 #pragma mark Helpers
+
+// Replaces +[NSError isConnectedToVPN] with a fixed answer until -restoreVPNState.
+- (void)forceVPNConnected:(BOOL)connected {
+    Method method = class_getClassMethod([NSError class], NSSelectorFromString(@"isConnectedToVPN"));
+    XCTAssertTrue(method != NULL);
+    IMP replacement = imp_implementationWithBlock(^BOOL(id receiver) {
+        return connected;
+    });
+    IMP previous = method_setImplementation(method, replacement);
+    if (!self.originalVPNImplementation) {
+        self.originalVPNImplementation = previous;
+    }
+}
+
+- (void)restoreVPNState {
+    if (self.originalVPNImplementation) {
+        Method method = class_getClassMethod([NSError class], NSSelectorFromString(@"isConnectedToVPN"));
+        method_setImplementation(method, self.originalVPNImplementation);
+        self.originalVPNImplementation = NULL;
+    }
+}
+
+// The transport error a DNS sinkhole produces: CFNetwork -1000 underneath, POSIX EINVAL in the stream keys.
+- (NSError *)dnsBlockerShapedError {
+    NSError *cfError = [NSError errorWithDomain:(NSString *)kCFErrorDomainCFNetwork code:-1000 userInfo:nil];
+    return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadURL userInfo:@{
+        NSUnderlyingErrorKey: cfError,
+        @"_kCFStreamErrorDomainKey": @1,
+        @"_kCFStreamErrorCodeKey": @22,
+    }];
+}
+
+// The transport error a VPN-based blocker produces: CFNetwork -1004 underneath, ECONNREFUSED in the stream key.
+- (NSError *)vpnBlockerShapedError {
+    NSError *cfError = [NSError errorWithDomain:(NSString *)kCFErrorDomainCFNetwork code:-1004 userInfo:nil];
+    return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:@{
+        NSUnderlyingErrorKey: cfError,
+        @"_kCFStreamErrorDomainKey": @1,
+        @"_kCFStreamErrorCodeKey": @61,
+    }];
+}
 
 // Waits up to `timeout` seconds for the test queue to have no operations. Returns NO on timeout.
 - (BOOL)queueDidDrainWithin:(NSTimeInterval)timeout {
@@ -493,6 +537,45 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
         [self assertError:[self shortURLError] domain:NSURLErrorDomain code:code.integerValue
                 retryable:NO attempts:1 + kScenarioRetryCount];
     }
+}
+
+#pragma mark Ad blocker rows
+
+- (void)testDNSAdBlockerIsDeliveredAfterOneAttempt {
+    NSError *raw = [self dnsBlockerShapedError];
+    [self scriptTransportError:raw];
+
+    NSString *url = nil;
+    NSError *error = [self shortURLErrorWithURL:&url];
+
+    [self assertBranchError:error code:BNCDNSAdBlockerError retryable:NO
+                     reason:raw.localizedDescription attempts:1];
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    XCTAssertEqualObjects(underlying.domain, NSURLErrorDomain);
+    XCTAssertEqual(underlying.code, NSURLErrorBadURL);
+    XCTAssertTrue([url hasPrefix:kScenarioUserURL], @"%@", url);
+}
+
+- (void)testVPNAdBlockerIsDeliveredAfterOneAttempt {
+    [self forceVPNConnected:YES];
+    NSError *raw = [self vpnBlockerShapedError];
+    [self scriptTransportError:raw];
+
+    NSError *error = [self shortURLError];
+
+    [self assertBranchError:error code:BNCVPNAdBlockerError retryable:NO
+                     reason:raw.localizedDescription attempts:1];
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    XCTAssertEqualObjects(underlying.domain, NSURLErrorDomain);
+    XCTAssertEqual(underlying.code, NSURLErrorCannotConnectToHost);
+}
+
+- (void)testVPNShapedErrorWithoutVPNIsARetriedTransportError {
+    [self forceVPNConnected:NO];
+    [self scriptTransportError:[self vpnBlockerShapedError]];
+
+    [self assertError:[self shortURLError] domain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost
+            retryable:YES attempts:1 + kScenarioRetryCount];
 }
 
 #pragma mark Caller-visible changes, end to end
