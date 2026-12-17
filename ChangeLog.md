@@ -1,5 +1,9 @@
 Branch iOS SDK Change Log
 
+v.3.15.1
+— Restored the Branch-generated anonymous ID removed in 3.15.0. It is now sent as `custom_vendor_id`alongside the Meta `anon_id`. It is not sent when tracking is disabled or the Consumer Protection Attribution Level is None, and is reset by `clearTrackingInformation`.
+— Added the Meta SDK to `operational_metrics.linked_frameworks`.
+
 v.3.15.0
 — Added `timezone` to install, open, link and event requests.
 — Deprecated `+[Branch setAnonID:]` . The value passed to `setAnonID:` is now ignored. The SDK now reads Meta's anonymous ID (`anon_id`) from the Facebook SDK(via reflection), when the app includes it. 
