@@ -380,7 +380,7 @@ static NSString* const kDomainIdentifier = @"io.branch.sdk.spotlight";
                                    callback:(void (^_Nullable)(NSError * _Nullable error))completion {
     if (identifier == nil) {
         NSError *error = [NSError branchErrorWithCode:BNCSpotlightIdentifierError
-                                     localizedMessage:@"Spotlight indentifier not available"];
+                                     localizedMessage:@"Spotlight identifier not available."];
         if (completion) completion(error);
         return;
     }

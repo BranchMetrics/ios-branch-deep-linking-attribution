@@ -10,6 +10,7 @@
 
 #import "NSError+Branch.h"
 
+NSString * const BNCErrorDomain = @"io.branch.sdk.error";
 NSString * const BNCErrorIsRetryableKey = @"BNCErrorIsRetryableKey";
 
 __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
@@ -19,7 +20,7 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
 @implementation NSError (Branch)
 
 + (NSString *)bncErrorDomain {
-    return @"io.branch.sdk.error";
+    return BNCErrorDomain;
 }
 
 // Legacy error messages
@@ -32,22 +33,20 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
         [messages setObject:@"A resource with this identifier already exists." forKey:@(BNCDuplicateResourceError)];
         [messages setObject:@"The network request was invalid." forKey:@(BNCBadRequestError)];
         [messages setObject:@"Trouble reaching the Branch servers, please try again shortly." forKey:@(BNCServerProblemError)];
-        [messages setObject:@"Can't log error messages because the logger is set to nil." forKey:@(BNCNilLogError)];
-        [messages setObject:@"Incompatible version." forKey:@(BNCVersionError)];
         [messages setObject:@"The underlying network service does not conform to the BNCNetworkOperationProtocol." forKey:@(BNCNetworkServiceInterfaceError)];
-        [messages setObject:@"Public key is not an SecKeyRef type." forKey:@(BNCInvalidNetworkPublicKeyError)];
-        [messages setObject:@"A canonical identifier or title are required to uniquely identify content." forKey:@(BNCContentIdentifierError)];
+        [messages setObject:@"A canonical identifier or title is required to uniquely identify content." forKey:@(BNCContentIdentifierError)];
         [messages setObject:@"The Core Spotlight indexing service is not available on this device." forKey:@(BNCSpotlightNotAvailableError)];
         [messages setObject:@"Spotlight indexing requires a title." forKey:@(BNCSpotlightTitleError)];
         [messages setObject:@"The Spotlight identifier is required to remove indexing from spotlight." forKey:@(BNCSpotlightIdentifierError)];
         [messages setObject:@"Spotlight cannot remove publicly indexed content." forKey:@(BNCSpotlightPublicIndexError)];
-        [messages setObject:@"Cannot process request. Attribution Level is set to \"NONE\". To process this request call [Branch setConsumerProtectionAttributionLevel:BranchAttributionLevelFull resetSession:YES]." forKey:@(BNCAttributionLevelNoneError)];
-        [messages setObject:@"Possible DNS Ad Blocker. Giving up on request." forKey:@(BNCDNSAdBlockerError)];
-        [messages setObject:@"Possible VPN Ad Blocker. Giving up on request." forKey:@(BNCVPNAdBlockerError)];
+        [messages setObject:@"The request was dropped because the attribution level is NONE. Set the attribution level to a value other than NONE." forKey:@(BNCAttributionLevelNoneError)];
+        [messages setObject:@"The request was blocked, possibly by an ad blocker or DNS filter." forKey:@(BNCDNSAdBlockerError)];
+        [messages setObject:@"The request was blocked, possibly by a VPN-based ad blocker." forKey:@(BNCVPNAdBlockerError)];
         [messages setObject:@"Class not found (for Dynamic Method invocation)." forKey:@(BNCClassNotFoundError)];
-        [messages setObject:@"Method not dound (for Dynamic Method invocation)." forKey:@(BNCMethodNotFoundError)];
-        [messages setObject:@"ODCConversionManager API failed." forKey:@(BNCODCConversionManagerError)];
+        [messages setObject:@"Method not found (for Dynamic Method invocation)." forKey:@(BNCMethodNotFoundError)];
         [messages setObject:@"The Branch configuration is invalid." forKey:@(BNCInvalidConfigurationError)];
+        [messages setObject:@"The Branch servers timed out waiting for the request." forKey:@(BNCRequestTimeoutError)];
+        [messages setObject:@"The Branch servers are limiting requests, please try again shortly." forKey:@(BNCRateLimitedError)];
     });
     
     NSString *errorMessage = [messages objectForKey:@(code)];
@@ -83,13 +82,13 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
 
 + (BOOL)branchErrorIsRetryableForCode:(BNCErrorCode)errorCode {
     switch (errorCode) {
-        // Transient failures — retrying may succeed once conditions improve.
-        case BNCServerProblemError:            // HTTP 5xx / trouble reaching Branch servers
+        // Retryable: server problem, request timeout and rate limiting.
+        case BNCServerProblemError:
+        case BNCRequestTimeoutError:
+        case BNCRateLimitedError:
             return YES;
 
-        // Everything else is a configuration, auth, or client-side problem where retrying
-        // will not change the outcome (e.g. BNCBadRequestError, BNCInitError,
-        // BNCAttributionLevelNoneError, DNS/VPN ad blockers, Spotlight/content errors).
+        // Every other Branch code is not retryable.
         default:
             return NO;
     }

@@ -161,4 +161,84 @@
     XCTAssertTrue([annotated.userInfo[BNCErrorIsRetryableKey] boolValue]);
 }
 
+#pragma mark - Codes, text and flags
+
+static NSString * const kFallbackMessage = @"Branch encountered an error.";
+
+// Every code in BNCErrorCode mapped to @[description, retryable].
+- (NSDictionary<NSNumber *, NSArray *> *)expectedCodeTable {
+    return @{
+        @(BNCInitError):                    @[ @"The Branch user session has not been initialized.", @NO ],
+        @(BNCDuplicateResourceError):       @[ @"A resource with this identifier already exists.", @NO ],
+        @(BNCBadRequestError):              @[ @"The network request was invalid.", @NO ],
+        @(BNCServerProblemError):           @[ @"Trouble reaching the Branch servers, please try again shortly.", @YES ],
+        @(BNCNetworkServiceInterfaceError): @[ @"The underlying network service does not conform to the BNCNetworkOperationProtocol.", @NO ],
+        @(BNCContentIdentifierError):       @[ @"A canonical identifier or title is required to uniquely identify content.", @NO ],
+        @(BNCSpotlightNotAvailableError):   @[ @"The Core Spotlight indexing service is not available on this device.", @NO ],
+        @(BNCSpotlightTitleError):          @[ @"Spotlight indexing requires a title.", @NO ],
+        @(BNCSpotlightIdentifierError):     @[ @"The Spotlight identifier is required to remove indexing from spotlight.", @NO ],
+        @(BNCSpotlightPublicIndexError):    @[ @"Spotlight cannot remove publicly indexed content.", @NO ],
+        @(BNCAttributionLevelNoneError):    @[ @"The request was dropped because the attribution level is NONE. Set the attribution level to a value other than NONE.", @NO ],
+        @(BNCGeneralError):                 @[ kFallbackMessage, @NO ],
+        @(BNCDNSAdBlockerError):            @[ @"The request was blocked, possibly by an ad blocker or DNS filter.", @NO ],
+        @(BNCVPNAdBlockerError):            @[ @"The request was blocked, possibly by a VPN-based ad blocker.", @NO ],
+        @(BNCClassNotFoundError):           @[ @"Class not found (for Dynamic Method invocation).", @NO ],
+        @(BNCMethodNotFoundError):          @[ @"Method not found (for Dynamic Method invocation).", @NO ],
+        @(BNCInvalidConfigurationError):    @[ @"The Branch configuration is invalid.", @NO ],
+        @(BNCRequestTimeoutError):          @[ @"The Branch servers timed out waiting for the request.", @YES ],
+        @(BNCRateLimitedError):             @[ @"The Branch servers are limiting requests, please try again shortly.", @YES ],
+    };
+}
+
+- (void)testEveryCodeHasExpectedTextAndFlag {
+    NSDictionary<NSNumber *, NSArray *> *table = [self expectedCodeTable];
+    for (NSNumber *code in table) {
+        NSError *error = [NSError branchErrorWithCode:(BNCErrorCode)code.integerValue];
+        XCTAssertEqualObjects(error.domain, BNCErrorDomain, @"code %@", code);
+        XCTAssertEqual(error.code, code.integerValue);
+        XCTAssertEqualObjects(error.localizedDescription, table[code][0], @"code %@", code);
+        XCTAssertEqualObjects(error.userInfo[BNCErrorIsRetryableKey], table[code][1], @"code %@", code);
+        XCTAssertEqual([NSError branchErrorIsRetryableForCode:(BNCErrorCode)code.integerValue],
+                       [table[code][1] boolValue], @"code %@", code);
+    }
+}
+
+- (void)testNewCodeValues {
+    XCTAssertEqual(BNCRequestTimeoutError, 1023);
+    XCTAssertEqual(BNCRateLimitedError, 1024);
+    XCTAssertEqual(BNCHighestError, 1025);
+}
+
+- (void)testCodeTableCoversEveryCode {
+    NSSet<NSNumber *> *gaps = [NSSet setWithArray:@[ @1002, @1005, @1006, @1008, @1012, @1021 ]];
+    NSDictionary<NSNumber *, NSArray *> *table = [self expectedCodeTable];
+    for (NSInteger code = BNCInitError; code < BNCHighestError; code++) {
+        if ([gaps containsObject:@(code)]) {
+            XCTAssertNil(table[@(code)], @"code %ld", (long)code);
+        } else {
+            XCTAssertNotNil(table[@(code)], @"code %ld missing from the expected table", (long)code);
+        }
+    }
+}
+
+- (void)testRemovedCodesGetFallbackText {
+    for (NSNumber *code in @[ @1005, @1006, @1008, @1021 ]) {
+        NSError *error = [NSError branchErrorWithCode:(BNCErrorCode)code.integerValue];
+        XCTAssertEqualObjects(error.localizedDescription, kFallbackMessage, @"code %@", code);
+        XCTAssertFalse([error.userInfo[BNCErrorIsRetryableKey] boolValue], @"code %@", code);
+    }
+}
+
+- (void)testEveryDescriptionEndsWithPeriod {
+    for (NSInteger code = BNCInitError; code < BNCHighestError; code++) {
+        NSError *error = [NSError branchErrorWithCode:(BNCErrorCode)code];
+        XCTAssertTrue([error.localizedDescription hasSuffix:@"."], @"code %ld: %@", (long)code, error.localizedDescription);
+    }
+}
+
+- (void)testDomainConstantMatchesCategory {
+    XCTAssertEqualObjects(BNCErrorDomain, [NSError bncErrorDomain]);
+    XCTAssertEqualObjects(BNCErrorDomain, @"io.branch.sdk.error");
+}
+
 @end
