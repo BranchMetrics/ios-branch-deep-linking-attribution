@@ -94,23 +94,27 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
     }
 }
 
-// Allowlist of transient NSURLError / CFNetwork codes that are worth retrying. These are the same
-// conditions the HTTP layer already retries on (poor/flaky connectivity, timeouts, connection
-// resets). Codes such as bad URL (-1000, also what a DNS sinkhole produces), cancelled (-999), and
-// TLS/ATS failures are deliberately excluded — retrying them will not change the outcome.
-+ (BOOL)isTransientNetworkErrorCode:(NSInteger)code {
-    switch (code) {
-        case NSURLErrorTimedOut:                    // -1001
-        case NSURLErrorCannotConnectToHost:         // -1004
-        case NSURLErrorNetworkConnectionLost:       // -1005
-        case NSURLErrorDNSLookupFailed:             // -1006
-        case NSURLErrorNotConnectedToInternet:      // -1009
-        case NSURLErrorCannotFindHost:              // -1003
-        case NSURLErrorResourceUnavailable:         // -1008
-            return YES;
-        default:
-            return NO;
+// Returns YES if the code and domain are on the transient transport list: seven NSURLErrorDomain
+// codes and NSPOSIXErrorDomain 53 (ECONNABORTED). A code from any other domain returns NO.
++ (BOOL)isTransientNetworkErrorCode:(NSInteger)code domain:(NSString *)domain {
+    if ([domain isEqualToString:NSURLErrorDomain]) {
+        switch (code) {
+            case NSURLErrorTimedOut:                    // -1001
+            case NSURLErrorCannotConnectToHost:         // -1004
+            case NSURLErrorNetworkConnectionLost:       // -1005
+            case NSURLErrorDNSLookupFailed:             // -1006
+            case NSURLErrorNotConnectedToInternet:      // -1009
+            case NSURLErrorCannotFindHost:              // -1003
+            case NSURLErrorResourceUnavailable:         // -1008
+                return YES;
+            default:
+                return NO;
+        }
     }
+    if ([domain isEqualToString:NSPOSIXErrorDomain]) {
+        return code == ECONNABORTED;                    // 53
+    }
+    return NO;
 }
 
 + (NSError *)branchErrorByAnnotatingRetryable:(NSError *)error {
@@ -127,13 +131,8 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
     if ([error.domain isEqualToString:[self bncErrorDomain]]) {
         isRetryable = [self branchErrorIsRetryableForCode:(BNCErrorCode)error.code];
     } else {
-        // A non-Branch error is typically a raw NSURLError / CFNetwork failure. Only classify the
-        // codes that represent a genuinely transient network condition as retryable — a bad URL,
-        // a cancelled request, or a security/ATS failure will not be fixed by retrying. Note this
-        // also keeps us consistent with the DNS/VPN ad-blocker Branch codes (which are
-        // non-retryable): a DNS sinkhole surfaces as NSURLErrorBadURL (-1000), which is not on the
-        // transient list below.
-        isRetryable = [self isTransientNetworkErrorCode:error.code];
+        // A non-Branch error is retryable only if it is on the transient transport list.
+        isRetryable = [self isTransientNetworkErrorCode:error.code domain:error.domain];
     }
 
     NSMutableDictionary *userInfo = [error.userInfo mutableCopy] ?: [NSMutableDictionary new];

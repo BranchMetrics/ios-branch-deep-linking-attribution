@@ -189,6 +189,47 @@ static NSInteger gOperationCount = 0;
     XCTAssertEqual(gOperationCount, 1);
 }
 
+#pragma mark - Transport error domains
+
+- (NSError *)deliveredErrorForPost {
+    XCTestExpectation *expectation = [self expectationWithDescription:@"callback"];
+    __block NSError *deliveredError = nil;
+    [self.serverInterface postRequest:@{}
+                                  url:@"https://api2.branch.io/v1/url"
+                                  key:@"key_live_test"
+                             callback:^(BNCServerResponse *response, NSError *error) {
+        deliveredError = error;
+        [expectation fulfill];
+    }];
+    [self waitForExpectations:@[expectation] timeout:5.0];
+    return deliveredError;
+}
+
+// POSIX 53 (ECONNABORTED) is retried, then delivered with BNCErrorIsRetryableKey == YES.
+- (void)testPOSIXConnectionAbortedIsRetriedAndDeliveredAsRetryable {
+    gStubError = [NSError errorWithDomain:NSPOSIXErrorDomain code:ECONNABORTED userInfo:nil];
+
+    NSError *deliveredError = [self deliveredErrorForPost];
+
+    XCTAssertEqualObjects(deliveredError.domain, NSPOSIXErrorDomain);
+    XCTAssertEqual(deliveredError.code, ECONNABORTED);
+    XCTAssertTrue([deliveredError.userInfo[BNCErrorIsRetryableKey] boolValue]);
+    XCTAssertEqual(gOperationCount, self.preferenceHelper.retryCount + 1);
+}
+
+// A timeout code outside NSURLErrorDomain is delivered with BNCErrorIsRetryableKey == NO.
+- (void)testTimeoutCodeInOtherDomainIsDeliveredAsNotRetryable {
+    gStubError = [NSError errorWithDomain:@"com.example.made-up" code:NSURLErrorTimedOut userInfo:nil];
+
+    NSError *deliveredError = [self deliveredErrorForPost];
+
+    XCTAssertEqualObjects(deliveredError.domain, @"com.example.made-up");
+    XCTAssertEqual(deliveredError.code, NSURLErrorTimedOut);
+    XCTAssertNotNil(deliveredError.userInfo[BNCErrorIsRetryableKey]);
+    XCTAssertFalse([deliveredError.userInfo[BNCErrorIsRetryableKey] boolValue]);
+    XCTAssertEqual(gOperationCount, self.preferenceHelper.retryCount + 1);
+}
+
 #pragma mark - Exponential backoff
 
 // Out of the box (retryInterval untouched) retries back off at 1s, 2s, 4s.

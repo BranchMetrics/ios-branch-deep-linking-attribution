@@ -133,6 +133,29 @@
     }
 }
 
+- (void)testAnnotatePOSIXConnectionAbortedIsRetryable {
+    NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:ECONNABORTED userInfo:nil];
+    NSError *annotated = [NSError branchErrorByAnnotatingRetryable:err];
+    XCTAssertEqualObjects(annotated.domain, NSPOSIXErrorDomain);
+    XCTAssertEqual(annotated.code, 53);
+    XCTAssertTrue([annotated.userInfo[BNCErrorIsRetryableKey] boolValue]);
+}
+
+- (void)testAnnotateTransientCodeInWrongDomainIsNotRetryable {
+    NSArray<NSError *> *errors = @[
+        [NSError errorWithDomain:NSURLErrorDomain code:53 userInfo:nil],
+        [NSError errorWithDomain:NSPOSIXErrorDomain code:NSURLErrorTimedOut userInfo:nil],
+        [NSError errorWithDomain:@"com.example.made-up" code:NSURLErrorTimedOut userInfo:nil],
+        [NSError errorWithDomain:@"com.example.made-up" code:53 userInfo:nil],
+    ];
+    for (NSError *err in errors) {
+        NSError *annotated = [NSError branchErrorByAnnotatingRetryable:err];
+        XCTAssertNotNil(annotated.userInfo[BNCErrorIsRetryableKey]);
+        XCTAssertFalse([annotated.userInfo[BNCErrorIsRetryableKey] boolValue],
+                       @"%@ %ld should not be retryable", err.domain, (long)err.code);
+    }
+}
+
 - (void)testAnnotateBranchErrorRespectsCodeClassification {
     // A Branch error created without the key still gets classified by its code.
     NSError *raw = [NSError errorWithDomain:[NSError bncErrorDomain] code:BNCBadRequestError userInfo:nil];
