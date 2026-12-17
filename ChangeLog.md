@@ -1,7 +1,7 @@
 Branch iOS SDK Change Log
 
 v.3.15.1
-— Restored the Branch-generated anonymous ID removed in 3.15.0. It is now sent as `custom_vendor_id`alongside the Meta `anon_id`. It is not sent when tracking is disabled or the Consumer Protection Attribution Level is None, and is reset by `clearTrackingInformation`.
+— Send Branch anon id as `custom_vendor_id` .
 — Added the Meta SDK to `operational_metrics.linked_frameworks`.
 
 v.3.15.0
