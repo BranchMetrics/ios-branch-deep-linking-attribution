@@ -152,6 +152,25 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
     return [NSError branchErrorWithCode:errorCode error:nil localizedMessage:message];
 }
 
++ (NSError *)branchErrorForHTTPStatus:(NSInteger)status serverMessage:(NSString * _Nullable)message {
+    BNCErrorCode code = BNCBadRequestError;
+    if (status == 409) {
+        code = BNCDuplicateResourceError;
+    } else if (status == 408) {
+        code = BNCRequestTimeoutError;
+    } else if (status == 429) {
+        code = BNCRateLimitedError;
+    } else if (status >= 500 && status <= 599) {
+        code = BNCServerProblemError;
+    }
+
+    NSString *reason = message;
+    if (reason.length == 0) {
+        reason = [NSString stringWithFormat:@"HTTP status code %ld", (long)status];
+    }
+    return [NSError branchErrorWithCode:code localizedMessage:reason];
+}
+
 + (BOOL)branchDNSBlockingError:(NSError *)error {
     if (error) {
         NSError *underlyingError = error.userInfo[@"NSUnderlyingError"];

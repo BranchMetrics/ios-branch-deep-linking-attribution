@@ -36,11 +36,13 @@
 
 - (instancetype)initWithRequest:(NSURLRequest *)request
                        response:(NSHTTPURLResponse *)response
+                   responseData:(NSData *)responseData
                           error:(NSError *)error {
     self = [super init];
     if (self) {
         _request = [request copy];
         _response = [response copy];
+        _responseData = responseData;
         _error = [error copy];
         _startDate = [NSDate date];
         _timeoutDate = [NSDate dateWithTimeIntervalSinceNow:60];
@@ -68,6 +70,7 @@
 
 // Shared config so the class-instantiated service (`+new`) can reach test-provided stubs.
 static NSHTTPURLResponse *gStubResponse = nil;
+static NSData *gStubData = nil;
 static NSError *gStubError = nil;
 static NSInteger gOperationCount = 0;
 
@@ -82,6 +85,7 @@ static NSInteger gOperationCount = 0;
     gOperationCount += 1;
     BNCRetryMockOperation *op = [[BNCRetryMockOperation alloc] initWithRequest:request
                                                                       response:gStubResponse
+                                                                  responseData:gStubData
                                                                          error:gStubError];
     op.completion = completion;
     return op;
@@ -103,6 +107,7 @@ static NSInteger gOperationCount = 0;
 - (void)setUp {
     [super setUp];
     gStubResponse = nil;
+    gStubData = nil;
     gStubError = nil;
     gOperationCount = 0;
 
@@ -118,6 +123,7 @@ static NSInteger gOperationCount = 0;
 
 - (void)tearDown {
     gStubResponse = nil;
+    gStubData = nil;
     gStubError = nil;
     gOperationCount = 0;
     [super tearDown];
@@ -228,6 +234,109 @@ static NSInteger gOperationCount = 0;
     XCTAssertNotNil(deliveredError.userInfo[BNCErrorIsRetryableKey]);
     XCTAssertFalse([deliveredError.userInfo[BNCErrorIsRetryableKey] boolValue]);
     XCTAssertEqual(gOperationCount, self.preferenceHelper.retryCount + 1);
+}
+
+#pragma mark - HTTP status to error
+
+- (NSData *)bodyWithError:(id)errorValue {
+    return [NSJSONSerialization dataWithJSONObject:@{ @"error": errorValue } options:0 error:nil];
+}
+
+- (NSError *)deliveredErrorForStatus:(NSInteger)status body:(NSData *)body {
+    gStubResponse = [self responseWithStatus:status];
+    gStubData = body;
+    gOperationCount = 0;
+    return [self deliveredErrorForPost];
+}
+
+// Status → @[code, retryable, attempts]. Attempts use retryCount 3.
+- (NSDictionary<NSNumber *, NSArray<NSNumber *> *> *)expectedStatusTable {
+    return @{
+        @400: @[ @(BNCBadRequestError), @NO, @1 ],
+        @404: @[ @(BNCBadRequestError), @NO, @1 ],
+        @408: @[ @(BNCRequestTimeoutError), @YES, @1 ],
+        @409: @[ @(BNCDuplicateResourceError), @NO, @1 ],
+        @429: @[ @(BNCRateLimitedError), @YES, @1 ],
+        @500: @[ @(BNCServerProblemError), @YES, @4 ],
+        @503: @[ @(BNCServerProblemError), @YES, @4 ],
+    };
+}
+
+- (void)assertError:(NSError *)error status:(NSNumber *)status expected:(NSArray<NSNumber *> *)expected reason:(NSString *)reason {
+    XCTAssertEqualObjects(error.domain, BNCErrorDomain, @"status %@", status);
+    XCTAssertEqual(error.code, expected[0].integerValue, @"status %@", status);
+    XCTAssertEqualObjects(error.userInfo[BNCErrorIsRetryableKey], expected[1], @"status %@", status);
+    XCTAssertEqualObjects(error.localizedFailureReason, reason, @"status %@", status);
+    XCTAssertEqual(gOperationCount, expected[2].integerValue, @"status %@", status);
+}
+
+- (void)testStatusMapsToCodeWithoutBody {
+    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *table = [self expectedStatusTable];
+    for (NSNumber *status in table) {
+        NSError *error = [self deliveredErrorForStatus:status.integerValue body:nil];
+        NSString *reason = [NSString stringWithFormat:@"HTTP status code %@", status];
+        [self assertError:error status:status expected:table[status] reason:reason];
+    }
+}
+
+- (void)testStatusMapsToCodeWithServerErrorBody {
+    NSDictionary<NSNumber *, NSArray<NSNumber *> *> *table = [self expectedStatusTable];
+    for (NSNumber *status in table) {
+        NSData *body = [self bodyWithError:@{ @"code": status, @"message": @"m" }];
+        NSError *error = [self deliveredErrorForStatus:status.integerValue body:body];
+        [self assertError:error status:status expected:table[status] reason:@"m"];
+    }
+}
+
+- (void)testServerBodyCodeIsNeverTheErrorCode {
+    NSError *badRequest = [self deliveredErrorForStatus:400
+                                                   body:[self bodyWithError:@{ @"code": @(BNCAttributionLevelNoneError), @"message": @"m" }]];
+    XCTAssertEqualObjects(badRequest.domain, BNCErrorDomain);
+    XCTAssertEqual(badRequest.code, BNCBadRequestError);
+
+    NSError *duplicate = [self deliveredErrorForStatus:409
+                                                  body:[self bodyWithError:@{ @"code": @(BNCServerProblemError), @"message": @"m" }]];
+    XCTAssertEqualObjects(duplicate.domain, BNCErrorDomain);
+    XCTAssertEqual(duplicate.code, BNCDuplicateResourceError);
+    XCTAssertFalse([duplicate.userInfo[BNCErrorIsRetryableKey] boolValue]);
+}
+
+- (void)testErrorBodyWithoutMessageUsesStatusReason {
+    NSError *error = [self deliveredErrorForStatus:400 body:[self bodyWithError:@{ @"code": @400 }]];
+    XCTAssertEqual(error.code, BNCBadRequestError);
+    XCTAssertEqualObjects(error.localizedFailureReason, @"HTTP status code 400");
+}
+
+- (void)testNonDictionaryErrorBodyUsesStatusReason {
+    NSError *error = [self deliveredErrorForStatus:503 body:[self bodyWithError:@"bad"]];
+    XCTAssertEqual(error.code, BNCServerProblemError);
+    XCTAssertEqualObjects(error.localizedFailureReason, @"HTTP status code 503");
+}
+
+- (void)testNonStringMessageUsesStatusReason {
+    NSError *error = [self deliveredErrorForStatus:404 body:[self bodyWithError:@{ @"message": @42 }]];
+    XCTAssertEqual(error.code, BNCBadRequestError);
+    XCTAssertEqualObjects(error.localizedFailureReason, @"HTTP status code 404");
+}
+
+- (void)testSuccessStatusesWithoutBodyDeliverNoError {
+    for (NSNumber *status in @[ @200, @204, @302 ]) {
+        NSError *error = [self deliveredErrorForStatus:status.integerValue body:nil];
+        XCTAssertNil(error, @"status %@", status);
+        XCTAssertEqual(gOperationCount, 1, @"status %@", status);
+    }
+}
+
+- (void)testRedirectWithServerErrorBodyKeepsServerCode {
+    NSError *error = [self deliveredErrorForStatus:302 body:[self bodyWithError:@{ @"code": @7, @"message": @"m" }]];
+    XCTAssertEqualObjects(error.domain, BNCErrorDomain);
+    XCTAssertEqual(error.code, 7);
+    XCTAssertEqualObjects(error.localizedDescription, @"m");
+}
+
+- (void)testRedirectWithNonDictionaryErrorBodyDeliversNoError {
+    NSError *error = [self deliveredErrorForStatus:302 body:[self bodyWithError:@"bad"]];
+    XCTAssertNil(error);
 }
 
 #pragma mark - Exponential backoff

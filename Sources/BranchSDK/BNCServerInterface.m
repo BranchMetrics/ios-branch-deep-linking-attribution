@@ -152,23 +152,30 @@
                         NSError *error = [NSError branchErrorWithCode:BNCVPNAdBlockerError];
                         [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible VPN Ad Blocker. Giving up on request with HTTP status code %ld. Underlying error: %@", (long)status, underlyingError] error:error];
                     } else {
-                        // If a network request is successful, the `data` field will be populated with the error response from the service
-                        // We have to create an NSError object here to pass down to callback.
-                        
-                        if(serverResponse.data && serverResponse.data[@"error"] != nil){
-                            id errorJson = serverResponse.data[@"error"];
-                            
-                            if(errorJson[@"message"] != nil){
-                                NSString *errorString = errorJson[@"message"];
-                                NSDictionary *userInfo = @{
-                                    NSLocalizedDescriptionKey: errorString,
-                                };
+                        // With an HTTP response and no transport error, build the error from the status and the body's error.message.
+                        if (!operation.error) {
+                            NSDictionary *errorJson = nil;
+                            NSString *serverMessage = nil;
+                            id errorValue = serverResponse.data[@"error"];
+                            if ([errorValue isKindOfClass:[NSDictionary class]]) {
+                                errorJson = errorValue;
+                                id messageValue = errorJson[@"message"];
+                                if ([messageValue isKindOfClass:[NSString class]]) {
+                                    serverMessage = messageValue;
+                                }
+                            }
+
+                            if (status >= 400) {
+                                underlyingError = [NSError branchErrorForHTTPStatus:status serverMessage:serverMessage];
+                            } else if (serverMessage) {
+                                id codeValue = errorJson[@"code"];
+                                NSInteger serverCode = [codeValue respondsToSelector:@selector(integerValue)] ? [codeValue integerValue] : 0;
                                 underlyingError = [NSError errorWithDomain:[NSError bncErrorDomain]
-                                                                      code:[(errorJson[@"code"]) integerValue]
-                                                                  userInfo:userInfo];
+                                                                      code:serverCode
+                                                                  userInfo:@{ NSLocalizedDescriptionKey: serverMessage }];
                             }
                         }
-                        
+
                         [[BranchLogger shared] logError: [NSString stringWithFormat:@"Giving up on request with HTTP status code %ld", (long)status] error:underlyingError];
                     }
                 }

@@ -34,6 +34,11 @@ NS_ASSUME_NONNULL_BEGIN
 // surfaces them after its own HTTP retries are exhausted. Passing nil returns nil.
 + (nullable NSError *)branchErrorByAnnotatingRetryable:(nullable NSError *)error;
 
+// Returns the Branch error for an HTTP status of 400 or above: 409 → BNCDuplicateResourceError,
+// 408 → BNCRequestTimeoutError, 429 → BNCRateLimitedError, 5xx → BNCServerProblemError, anything
+// else → BNCBadRequestError. The failure reason is message, or "HTTP status code N" when it is empty.
++ (NSError *)branchErrorForHTTPStatus:(NSInteger)status serverMessage:(nullable NSString *)message;
+
 // Checks if an NSError looks like a DNS blocking error
 + (BOOL)branchDNSBlockingError:(NSError *)error;
 
