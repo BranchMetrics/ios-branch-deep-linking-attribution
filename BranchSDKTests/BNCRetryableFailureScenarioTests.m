@@ -17,6 +17,7 @@
 #import "BranchLinkBuilder.h"
 #import "BranchLinkProperties.h"
 #import "BNCPreferenceHelper.h"
+#import "BNCReachability.h"
 #import "BNCServerInterface.h"
 #import "BNCServerRequestQueue.h"
 #import "BNCNetworkServiceProtocol.h"
@@ -171,6 +172,7 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
 @property (nonatomic, copy) NSString *savedSessionParams;
 @property (nonatomic, assign) BOOL savedDropURLOpen;
 @property (nonatomic, assign) IMP originalVPNImplementation;
+@property (nonatomic, assign) IMP originalReachabilityImplementation;
 @end
 
 @implementation BNCRetryableFailureScenarioTests
@@ -226,6 +228,7 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
 
 - (void)tearDown {
     [self restoreVPNState];
+    [self restoreReachabilityStatus];
     [BranchRequestOpen releaseOpenResponseLock];
     [BranchRequestDeepLink releaseDeepLinkResponseLock];
     [self.testQueue.operationQueue cancelAllOperations];
@@ -278,6 +281,27 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
         Method method = class_getClassMethod([NSError class], NSSelectorFromString(@"isConnectedToVPN"));
         method_setImplementation(method, self.originalVPNImplementation);
         self.originalVPNImplementation = NULL;
+    }
+}
+
+// Replaces -[BNCReachability reachabilityStatus] with a fixed answer until -restoreReachabilityStatus.
+- (void)forceReachabilityStatus:(nullable NSString *)status {
+    Method method = class_getInstanceMethod([BNCReachability class], @selector(reachabilityStatus));
+    XCTAssertTrue(method != NULL);
+    IMP replacement = imp_implementationWithBlock(^NSString *(id receiver) {
+        return status;
+    });
+    IMP previous = method_setImplementation(method, replacement);
+    if (!self.originalReachabilityImplementation) {
+        self.originalReachabilityImplementation = previous;
+    }
+}
+
+- (void)restoreReachabilityStatus {
+    if (self.originalReachabilityImplementation) {
+        Method method = class_getInstanceMethod([BNCReachability class], @selector(reachabilityStatus));
+        method_setImplementation(method, self.originalReachabilityImplementation);
+        self.originalReachabilityImplementation = NULL;
     }
 }
 
@@ -657,6 +681,26 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
     [self assertBranchError:deliveredError code:BNCServerProblemError retryable:YES
                      reason:@"HTTP status code 503" attempts:1 + kScenarioRetryCount];
     XCTAssertEqual([self attemptsToEndpoint:@"/v3/events/standard"], (NSUInteger)(1 + kScenarioRetryCount));
+}
+
+- (void)testEventWithoutConnectivityIsARetryableTransportError {
+    [self forceReachabilityStatus:nil];
+
+    XCTestExpectation *completed = [self expectationWithDescription:@"event completion"];
+    __block BOOL deliveredSuccess = YES;
+    __block NSError *deliveredError = nil;
+    [[BranchEvent standardEvent:BranchStandardEventPurchase] logEventWithCompletion:^(BOOL success, NSError *error) {
+        deliveredSuccess = success;
+        deliveredError = error;
+        [completed fulfill];
+    }];
+    [self waitForExpectations:@[ completed ] timeout:5];
+
+    XCTAssertFalse(deliveredSuccess);
+    [self assertError:deliveredError domain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet
+            retryable:YES attempts:0];
+    XCTAssertEqualObjects(deliveredError.localizedDescription, @"The Internet connection appears to be offline.");
+    XCTAssertEqualObjects(deliveredError.localizedFailureReason, @"No connectivity");
 }
 
 @end
