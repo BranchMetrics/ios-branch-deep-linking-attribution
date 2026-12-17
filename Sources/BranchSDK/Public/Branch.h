@@ -65,12 +65,13 @@ NS_ASSUME_NONNULL_BEGIN
 /**
  Key in an `NSError`'s `userInfo` dictionary whose value is an `NSNumber` wrapping a `BOOL`.
 
- A value of `YES` means the failure is transient and retrying may succeed (network timeouts,
- connection resets, HTTP 5xx). The SDK retries transient network failures automatically before
- surfacing the error, so a retryable error indicates the automatic retries were already exhausted.
+ A value of `YES` means the failure is transient and retrying may succeed: transient network
+ failures (timeouts, lost or refused connections, no connectivity) and HTTP 5xx, 408 and 429. The
+ SDK retries transient network failures and HTTP 5xx automatically before surfacing the error, but
+ does not retry HTTP 408 or 429.
 
- A value of `NO` means the failure is a configuration or authorization problem (HTTP 400, invalid
- key, attribution level none) and retrying will not help.
+ A value of `NO` means retrying will not help: other HTTP 4xx, an invalid configuration, attribution
+ level NONE, and requests blocked by an ad blocker.
 
  ```
  BranchLinkBuilder *builder = [[BranchLinkBuilder alloc] init];

@@ -253,7 +253,6 @@ BranchStandardEvent BranchStandardEventOptOut                 = @"OPT_OUT";
         return;
     }
     
-    // logEvent requests without a completion are automatically retried later
     if (completion != nil && [[BNCReachability shared] reachabilityStatus] == nil) {
         if (completion) {
             NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"No connectivity"];

@@ -29,9 +29,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Returns YES if a failure with the given Branch error code is transient and worth retrying.
 + (BOOL)branchErrorIsRetryableForCode:(BNCErrorCode)errorCode;
 
-// Returns a copy of the error with BNCErrorIsRetryableKey set in its userInfo. Non-Branch errors
-// (e.g. raw network NSErrors delivered to a callback) are treated as retryable, since the SDK only
-// surfaces them after its own HTTP retries are exhausted. Passing nil returns nil.
+// Returns a copy of the error with BNCErrorIsRetryableKey set in its userInfo, or the error itself
+// if the key is already set. Branch errors are classified by code; other errors are retryable only
+// if they are on the transient transport list. Passing nil returns nil.
 + (nullable NSError *)branchErrorByAnnotatingRetryable:(nullable NSError *)error;
 
 // Returns the Branch error for an HTTP status of 400 or above: 409 → BNCDuplicateResourceError,
