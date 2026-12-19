@@ -20,11 +20,11 @@
 #                          TestBed-GPTDriverTests/L1WireValidationTest)
 #   BUNDLE_ID            - TestBed app bundle id (default io.branch.sdk.Branch-TestBed)
 #   OUTPUT_LOG           - destination for the pulled file (default branchlogs.txt)
-#   UNINSTALL_FIRST      - 1 (default) wipes the app before running, so the SDK
-#                          treats the launch as a first install. 0 keeps the
-#                          prior install, the only way to drive a launch on an
-#                          already-installed device: cold_https and
-#                          cold_firstInstall share a driver and differ in this.
+#   UNINSTALL_FIRST      - 1 (default) uninstalls the app before running, so the
+#                          SDK treats the first launch as a first install. 0
+#                          keeps the prior install. Every caller passes 1:
+#                          cold_https gets its installed app by launching twice
+#                          in ColdLinkInstalledWireValidationTest.
 #
 # Notes:
 #   * The uninstall is what makes a run a first install. On this line that is
