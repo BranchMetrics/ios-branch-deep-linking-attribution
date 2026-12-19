@@ -28,6 +28,12 @@
 #   BG_REPORT_MAX_S    - budget for the background-side report after the marker (default 15)
 #   RETURN_MAX_S       - budget for the return marker and its report (default 30)
 #   NS_URL             - fixture link to deliver (default the bnctestbed.app.link fixture)
+#   NS_OPENURL         - 1 delivers NS_URL with `simctl openurl` into the running app, for an
+#                        app without the TestBed's -testDeepLinkURL hook
+#   APP_PATH           - a built simulator app to install instead of the TestBed, with BUNDLE_ID
+#                        its bundle id. It must write branchlogs.txt, the lifecycle markers and
+#                        the latestReferringParams reports as the TestBed does (default: the
+#                        TestBed under DERIVED_DATA_DIR)
 
 set -euo pipefail
 
@@ -44,6 +50,8 @@ BG_MAX_S="${BG_MAX_S:-30}"
 BG_REPORT_MAX_S="${BG_REPORT_MAX_S:-15}"
 RETURN_MAX_S="${RETURN_MAX_S:-30}"
 NS_URL="${NS_URL:-https://bnctestbed.app.link/7HTLJ2jXi3b}"
+NS_OPENURL="${NS_OPENURL:-}"
+APP_PATH="${APP_PATH:-}"
 
 fail() {
     echo "ERROR: $*"
@@ -81,7 +89,9 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 shopt -s nullglob
 apps=("$DERIVED_DATA_DIR"/Build/Products/*-iphonesimulator/Branch-TestBed.app)
 shopt -u nullglob
+[ -z "$APP_PATH" ] || apps=("$APP_PATH")
 [ "${#apps[@]}" -eq 1 ] || fail "expected one Branch-TestBed.app under $DERIVED_DATA_DIR/Build/Products, found ${#apps[@]}"
+[ -d "${apps[0]}" ] || fail "no app at ${apps[0]}"
 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
 xcrun simctl uninstall "$udid" "$BUNDLE_ID" 2>/dev/null || true
 xcrun simctl install "$udid" "${apps[0]}"
@@ -203,10 +213,15 @@ pid=$(app_pid)
 [[ $pid =~ ^[0-9]+$ ]] || fail "TestBed is not running after launch"
 
 # 5. Deliver the fixture link via the in-process hook: a new process, same SDK entry point as a
-# real Universal Link. Wait for it to resolve with a chained open.
-xcrun simctl terminate "$udid" "$BUNDLE_ID" || true
-xcrun simctl launch "$udid" "$BUNDLE_ID" -testDeepLinkURL "$NS_URL" >/dev/null \
-    || fail "launch with -testDeepLinkURL failed for $NS_URL"
+# real Universal Link. With NS_OPENURL=1, open it into the running app instead. Wait for it to
+# resolve with a chained open.
+if [ "$NS_OPENURL" = "1" ]; then
+    xcrun simctl openurl "$udid" "$NS_URL" || fail "openurl failed for $NS_URL"
+else
+    xcrun simctl terminate "$udid" "$BUNDLE_ID" || true
+    xcrun simctl launch "$udid" "$BUNDLE_ID" -testDeepLinkURL "$NS_URL" >/dev/null \
+        || fail "launch with -testDeepLinkURL failed for $NS_URL"
+fi
 wait_link_resolved
 pid=$(app_pid)
 [[ $pid =~ ^[0-9]+$ ]] || fail "TestBed is not running after the link"
