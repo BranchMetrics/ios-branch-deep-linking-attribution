@@ -32,6 +32,9 @@
 #   WARM               - 1 with hot_uriScheme selects warm_uriScheme, as older callers
 #                        do; refused with hot_https_foreground
 #   CAPTURE_NAME       - snapshot file prefix (default wire-<HOT_SCENARIO>)
+#   DELIVERY_MARKER    - the lifecycle marker a Universal Link delivery logs, for
+#                        check_foreground_markers.py --delivery (default: the TestBed's,
+#                        continueUserActivity)
 
 set -euo pipefail
 
@@ -48,6 +51,7 @@ OPENURL_MAX_S="${OPENURL_MAX_S:-120}"
 H2_URL="${H2_URL:-branchtest://open?scenario=H2}"
 WARM="${WARM:-}"
 HOT_SCENARIO="${HOT_SCENARIO:-hot_uriScheme}"
+DELIVERY_MARKER="${DELIVERY_MARKER:-}"
 
 # The consent SpringBoard otherwise asks for on the first `simctl openurl` of the scheme.
 APPROVAL_DOMAIN="com.apple.launchservices.schemeapproval"
@@ -214,5 +218,6 @@ echo "pid unchanged"
 # 9. Universal Link scenarios only: gate on the TestBed's lifecycle markers.
 case "$HOT_SCENARIO" in
     hot_https_foreground|warm_https_onNewIntent)
-        python3 "$(dirname "$0")/check_foreground_markers.py" "$post" --pre "$pre" --scenario "$HOT_SCENARIO" ;;
+        python3 "$(dirname "$0")/check_foreground_markers.py" "$post" --pre "$pre" --scenario "$HOT_SCENARIO" \
+            ${DELIVERY_MARKER:+--delivery "$DELIVERY_MARKER"} ;;
 esac
