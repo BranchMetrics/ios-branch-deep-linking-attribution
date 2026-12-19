@@ -21,16 +21,20 @@ The run folder holds any of:
   not-run-<scenario>.txt   why the workflow did not run that scenario
   wire-*.txt, <id>/wire-*  the captures, named as .github/workflows/layer1-logger-tests.yml names them
   screenshots/<name>.png   the simulator's screen at the end of the scenario named <name>
+  urls.txt                 "<scenario> <url>" lines, the URL a run of scripts/run_l1_bls.sh delivered to each
+  known-failure-<name>.txt the ticket that scenario's failure is known for, in a run of scripts/run_l1_bls.sh
 
 In a GitHub Actions job, every step and scenario of the L1 wire gate must run or have a not-run-<scenario>.txt,
 or the gate fails. Elsewhere only the gate's setup steps must run.
 
-Usage: python3 scripts/collect_results.py <run dir> [--validator-dir DIR] [--l1-simulator NAME] [--out BASE]
+Usage: python3 scripts/collect_results.py <run dir> [--validator-dir DIR] [--l1-simulator NAME] [--app APP]
+                                         [--out BASE]
   --validator-dir  scripts folder of the tested tree, whose validate_l1_logs.py holds the contracts the
                    run was checked against (default: this folder)
   --l1-simulator   name of the simulator the L1 steps used; the environment then lists the first available
                    one with that name and the one on each runtime a driver output names, instead of
                    SUMMARY.txt's "L1 sim" line
+  --app            testbed (default), or bls for a run of scripts/run_l1_bls.sh against Branch Link Simulator
   --out            output base path (default: <run dir>/report)
 """
 import argparse
@@ -106,6 +110,21 @@ GATE_SETUP = ["L1: vendor guard (git grep)", "L1: build TestBed for testing", "L
 # Why a GitHub Actions job does not run the scenarios marked "local only".
 LOCAL_ONLY_REASON = ("a GitHub runner sends a Universal Link to Safari instead of the TestBed, so only a local run "
                      "checks it (EMT-4446)")
+# A run of scripts/run_l1_bls.sh: its setup steps, why a scenario it has no output for did not run, and what each
+# scenario's other check asserts where BLS differs from the TestBed. BLS, a SwiftUI app with no scene delegate,
+# gets every link through onOpenURL and logs openURL.
+BLS_SETUP = ["L1: build BLS", "L1: BLS builds against this checkout"]
+BLS_NOT_RUN = "this run's SCENARIOS left it out"
+BLS_EXTRA = {
+    "warm_https_onNewIntent": [w.format(marker="openURL").replace("the TestBed", "BLS") for w in WARM],
+    "warm_uriScheme": [w.format(marker="openURL").replace("the TestBed", "BLS") for w in WARM],
+    "hot_https_foreground": [h.format(marker="openURL").replace("the TestBed", "BLS") for h in HOT],
+    "hot_uriScheme": [h.format(marker="openURL").replace("the TestBed", "BLS") for h in HOT],
+    "late_userActivity": ["the link arrives through onOpenURL in the foregrounded app after the launch's "
+                          "/v3/events/open completes",
+                          "after it, exactly one openURL and no applicationWillResignActive, "
+                          "applicationDidEnterBackground or applicationDidBecomeActive"],
+}
 # The start of the gate's failure line for steps that did not run, by the job's status.
 NOT_RAN = {"cancelled": "The job was cancelled, and these did not run", "failure": "A step failed, and these did not run"}
 # The failure line for a job that did not succeed when nothing in the report failed, by the job's status.
@@ -309,8 +328,8 @@ def unit_suite(run_dir, steps_by_log):
     return suite
 
 
-def unittest_suite(run_dir, log, name, kind):
-    """Counts from the output of python3 -m unittest in the file named log."""
+def unittest_suite(run_dir, log, name, kind, where="layer1-logger-tests.yml"):
+    """Counts from the output of python3 -m unittest in the file named log; where names what ran it."""
     text = read(os.path.join(run_dir, log))
     ran = re.search(r"^Ran (\d+) tests?", text, re.M)
     if not ran:
@@ -320,15 +339,19 @@ def unittest_suite(run_dir, log, name, kind):
     failed = sum(int(n) for n in re.findall(r"(?:failures|errors)=(\d+)", bad.group(1))) if bad else 0
     skipped = sum(int(n) for n in re.findall(r"skipped=(\d+)", text))
     return {"name": name, "kind": kind, "result": "fail" if bad or failed else "pass", "passed": total - failed - skipped,
-            "failed": failed, "skipped": skipped, "detail": "layer1-logger-tests.yml · python3 -m unittest discover -s scripts",
+            "failed": failed, "skipped": skipped, "detail": f"{where} · python3 -m unittest discover -s scripts",
             "report": {"label": "unittest output", "href": log}}
 
 
 def scenario(validator, contracts, run_dir, steps_by_log, in_actions, sid, name, capture, pre, validate, other,
-             capture_step, where, extra):
-    """One test plan scenario's entry in results.json."""
+             capture_step, where, extra, urls=DELIVERED_URLS, not_run=""):
+    """One test plan scenario's entry in results.json. urls holds the URL each scenario delivered, and not_run
+    says why a scenario with no outputs did not run."""
     result, checks, failures = judge(run_dir, steps_by_log, validate, other, capture_step)
-    reason = read(os.path.join(run_dir, f"not-run-{name}.txt")).strip() or \
+    ticket = read(os.path.join(run_dir, f"known-failure-{name}.txt")).strip()
+    if ticket and result == "fail":
+        failures.insert(0, f"known failure, {ticket}: it does not fail the run")
+    reason = read(os.path.join(run_dir, f"not-run-{name}.txt")).strip() or not_run or \
         (LOCAL_ONLY_REASON if in_actions and where == "local only" else "")
     evidence = [{"label": label, "href": path} for label, path in
                 (("capture", capture), ("snapshot before the delivery", pre), ("validator output", validate),
@@ -343,7 +366,7 @@ def scenario(validator, contracts, run_dir, steps_by_log, in_actions, sid, name,
         "requests": [{"label": label, "counts": request_counts(entries)}],
         "asserts": (results_report.describe_contract(contracts[name]) if name in contracts else []) + extra,
         "checks": checks, "failures": failures, "evidence": evidence,
-        "wire": wire(validator, entries, contracts.get(name), DELIVERED_URLS.get(name),
+        "wire": wire(validator, entries, contracts.get(name), urls.get(name),
                      f"Requests {label}" if label else "", capture_text(validator, run_dir, capture, pre)),
         "screenshots": [{"label": "The simulator at the end of the scenario", "href": shot}]
         if os.path.exists(os.path.join(run_dir, shot)) else []}
@@ -354,8 +377,10 @@ def main():
     parser.add_argument("run_dir")
     parser.add_argument("--validator-dir", default=HERE)
     parser.add_argument("--l1-simulator")
+    parser.add_argument("--app", choices=("testbed", "bls"), default="testbed")
     parser.add_argument("--out")
     args = parser.parse_args()
+    bls = args.app == "bls"
     run_dir = os.path.abspath(args.run_dir)
     validator = load_validator(os.path.abspath(args.validator_dir))
     contracts = getattr(validator, "SCENARIO_CONTRACTS", {})
@@ -368,18 +393,25 @@ def main():
     in_actions = env.get("GITHUB_ACTIONS") == "true"
     job = header.get("job status", "")
 
+    urls = DELIVERED_URLS
+    if bls:
+        urls = dict(line.split(None, 1) for line in read(os.path.join(run_dir, "urls.txt")).splitlines()
+                    if len(line.split(None, 1)) == 2)
     scenarios = []
     for sid, name, capture, pre, validate, other, capture_step, where, extra in SCENARIOS:
+        if bls:
+            where, extra = "CI gate", BLS_EXTRA.get(name, extra)
         try:
             scenarios.append(scenario(validator, contracts, run_dir, steps_by_log, in_actions, sid, name, capture,
-                                      pre, validate, other, capture_step, where, extra))
+                                      pre, validate, other, capture_step, where, extra, urls,
+                                      BLS_NOT_RUN if bls else ""))
         except Exception as error:  # one unreadable scenario fails, and the rest of the report still builds
             scenarios.append({"id": sid, "names": [name], "result": "fail", "where": where, "reason": "",
                               "requests": [{"label": "", "counts": None}], "asserts": extra, "checks": [],
                               "failures": [unreadable(error)], "evidence": [], "wire": [], "screenshots": []})
 
     gate_rows = []
-    for step_name in GATE_SETUP:
+    for step_name in BLS_SETUP if bls else GATE_SETUP:
         step = next((s for s in steps if s["name"] == step_name), None)
         gate_rows.append({"name": step_name[len("L1: "):], "result": "not run" if not step else
                           ("pass" if step["rc"] == "0" else "fail"), "requests": []})
@@ -389,6 +421,8 @@ def main():
         install_counts = request_counts(parsed(validator, run_dir, "wire-install.txt", None))
     except Exception as error:  # the install row fails, and the rest of the report still builds
         install_counts, install_result, install_failures = None, "fail", install_failures + [unreadable(error)]
+    if bls and install_result == "not run":
+        install_failures = []
     gate_rows.append({"name": "install: a launch with no link on a fresh install", "result": install_result,
                       "failures": install_failures, "requests": [{"label": "", "counts": install_counts}]})
     in_workflow = [s for s in scenarios if s.pop("where") == "CI gate"]
@@ -411,15 +445,19 @@ def main():
             suites.append({"name": "BranchSDKTests", "kind": "Unit tests", "result": "fail", "passed": None,
                            "failures": [unreadable(error)]})
     if ran_l1:
-        suites.append({"name": "L1 wire gate", "kind": "CI gate", "passed": None,
+        suites.append({"name": "L1 wire contracts on BLS" if bls else "L1 wire gate",
+                       "kind": "Local run" if bls else "CI gate", "passed": None,
                        "result": "fail" if gate_failed or missing else
                        ("not run" if gate_not_run == len(gate_items) else "pass"),
                        "failures": [f"{NOT_RAN.get(job, 'These did not run')}: {', '.join(missing)}"] if missing else [],
-                       "detail": "layer1-logger-tests.yml"})
+                       "detail": "scripts/run_l1_bls.sh" if bls else "layer1-logger-tests.yml"})
     if "validator-tests.txt" in files:
-        suites.append(unittest_suite(run_dir, "validator-tests.txt", "L1 validator self-tests", "Self-tests"))
+        suites.append(unittest_suite(run_dir, "validator-tests.txt", "L1 validator self-tests", "Self-tests",
+                                     "scripts/run_l1_bls.sh" if bls else "layer1-logger-tests.yml"))
 
     environment = [f"Xcode {header['xcode'].replace('Xcode ', '').strip()}"] if header.get("xcode") else []
+    if bls and header.get("BLS"):
+        environment.append(f"Branch Link Simulator {header['BLS'][:12]}")
     unit = next((s for s in suites if s["name"] == "BranchSDKTests"), {})
     device, times = unit.pop("_device", None), unit.pop("_times", [])
     sims = [("BranchSDKTests", header.get("unit sim", ""))]
@@ -447,13 +485,15 @@ def main():
 
     results = {
         "schema": results_report.SCHEMA, "platform": "iOS",
-        "title": f"iOS SDK · {env['GITHUB_WORKFLOW']}" if in_actions and env.get("GITHUB_WORKFLOW") else "iOS SDK test results",
+        "title": "iOS SDK on Branch Link Simulator" if bls else
+        f"iOS SDK · {env['GITHUB_WORKFLOW']}" if in_actions and env.get("GITHUB_WORKFLOW") else "iOS SDK test results",
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "base_dir": run_dir,
         "code": {"commit": commit, "ref": ref, "tree": tree.group(0) if tree else ""}, "environment": environment,
         "run": {"started": header.get("started") or (times[0] if times else ""),
                 "finished": finished.group(1) if finished else (times[-1] if len(times) > 1 else ""), "url": url},
         "suites": suites, "scenarios": scenarios if ran_l1 else [],
-        "tables": [{"title": "Also in the L1 wire gate", "rows": gate_rows}] if ran_l1 else [],
+        "tables": [{"title": "Also in this run" if bls else "Also in the L1 wire gate", "rows": gate_rows}]
+        if ran_l1 else [],
         "steps": steps,
     }
     if job and job != "success" and results_report.overall(results) != "fail":

@@ -28,6 +28,9 @@
 #   SIM_NAME           - simulator device name (default "iPhone 16 Plus")
 #   SIM_UDID           - select this device instead of matching SIM_NAME
 #   BUNDLE_ID          - TestBed bundle id (default io.branch.sdk.Branch-TestBed)
+#   APP_PATH           - a built simulator app to install instead of the TestBed, with BUNDLE_ID
+#                        its bundle id. It must write branchlogs.txt and the lifecycle markers
+#                        as the TestBed does (default: the TestBed under DERIVED_DATA_DIR)
 #   OUTPUT_DIR          - where the capture goes (default .)
 #   SETTLE_S            - seconds the log must stay unchanged (default 10)
 #   SETTLE_MAX_S        - give up settling after this many seconds (default 120)
@@ -41,6 +44,7 @@ DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-./DerivedData}"
 SIM_NAME="${SIM_NAME:-iPhone 16 Plus}"
 SIM_UDID="${SIM_UDID:-}"
 BUNDLE_ID="${BUNDLE_ID:-io.branch.sdk.Branch-TestBed}"
+APP_PATH="${APP_PATH:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-.}"
 SETTLE_S="${SETTLE_S:-10}"
 SETTLE_MAX_S="${SETTLE_MAX_S:-120}"
@@ -88,7 +92,9 @@ fi
 shopt -s nullglob
 apps=("$DERIVED_DATA_DIR"/Build/Products/*-iphonesimulator/Branch-TestBed.app)
 shopt -u nullglob
+[ -z "$APP_PATH" ] || apps=("$APP_PATH")
 [ "${#apps[@]}" -eq 1 ] || fail "expected one Branch-TestBed.app under $DERIVED_DATA_DIR/Build/Products, found ${#apps[@]}"
+[ -d "${apps[0]}" ] || fail "no app at ${apps[0]}"
 xcrun simctl terminate "$udid" "$BUNDLE_ID" 2>/dev/null || true
 xcrun simctl uninstall "$udid" "$BUNDLE_ID" 2>/dev/null || true
 xcrun simctl install "$udid" "${apps[0]}"

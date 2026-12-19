@@ -25,6 +25,10 @@ backgrounded app:
 --scenario warm_https_onNewIntent asserts the same with continueUserActivity in
 place of openURL.
 
+--delivery names the delivery marker instead, for an app whose link arrives
+through another callback: Branch Link Simulator, a SwiftUI app, gets a
+Universal Link through onOpenURL and logs openURL.
+
 Usage:
 
     check_foreground_markers.py wire-hot_uriScheme.post.txt \
@@ -159,8 +163,13 @@ def main():
             "warm_uriScheme and warm_https_onNewIntent a backgrounded one"
         ),
     )
+    parser.add_argument(
+        "--delivery",
+        metavar="MARKER",
+        help="the delivery marker to expect instead of the scenario's, such as openURL",
+    )
     args = parser.parse_args()
-    delivery = MARKER_FOR_SCENARIO[args.scenario]
+    delivery = args.delivery or MARKER_FOR_SCENARIO[args.scenario]
 
     for path in (args.pre, args.log_file):
         if not os.path.exists(path):

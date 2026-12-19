@@ -122,6 +122,34 @@ an open ahead of the link's on every cold launch from a link.
 An unrecognised or missing `--scenario` exits 2, so a typo in a CI matrix
 cannot silently validate a capture against nothing.
 
+## Branch Link Simulator
+
+`run_l1_bls.sh` runs the test plan scenarios and `install` against
+[Branch Link Simulator](https://github.com/BranchMetrics/BranchLinkSimulator) (BLS), a SwiftUI app
+with no scene delegate, on a local simulator. It fetches BLS at a pinned commit and builds it from a
+workspace that also holds this checkout, so BLS's BranchSDK package resolves to this checkout. BLS's
+debug build writes `branchlogs.txt` and the lifecycle markers as the TestBed does, and the scenarios run
+the drivers above with `APP_PATH` set to BLS. Each link carries the scenario and the run id, and
+`--url` checks the requests carry it.
+
+BLS gets every link through `onOpenURL`, so a Universal Link's delivery marker is `openURL`
+(`DELIVERY_MARKER`, `check_foreground_markers.py --delivery`). `late_userActivity` is a launch with no
+link, then the link opened into the foregrounded app. `no_stickiness` opens its link with
+`simctl openurl` (`NS_OPENURL=1`), and `attribution_none` sets NONE with the `testAttributionLevel`
+default before the link launches BLS.
+
+`KNOWN_FAILURES` lists the scenarios that fail for an open ticket: the cold link launches, which send
+two `/v3/deeplink` (EMT-6481). Their failures do not fail the run, and a pass does, so the mark comes off
+once the fix merges.
+
+```bash
+./scripts/run_l1_bls.sh
+```
+
+It writes `l1-bls/run` in the layout `collect_results.py` reads, and `collect_results.py --app bls`
+writes `report.html` and `report.md` there. `BLS_DIR` builds a local BLS checkout instead. The script
+header lists every input.
+
 ## Endpoints on this line
 
 The `4.0.0-beta` line does **not** emit `/v1/install` or `/v1/open`.

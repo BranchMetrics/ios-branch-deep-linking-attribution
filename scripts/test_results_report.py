@@ -115,7 +115,7 @@ class MarkdownTests(unittest.TestCase):
 class CollectResultsTests(unittest.TestCase):
     """collect_results.py on a run folder with a SUMMARY.txt and the outputs the gate reads."""
 
-    def _collect(self, header, steps, files=(), actions=True, validator_dir=None):
+    def _collect(self, header, steps, files=(), actions=True, validator_dir=None, app=None):
         run_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run_dir)
         lines = [f"{key}: {value}" for key, value in header.items()]
@@ -130,6 +130,7 @@ class CollectResultsTests(unittest.TestCase):
         if actions:
             env["GITHUB_ACTIONS"] = "true"
         args = ["--validator-dir", validator_dir] if validator_dir else []
+        args += ["--app", app] if app else []
         subprocess.run([sys.executable, COLLECT, run_dir, "--out", os.path.join(run_dir, "report")] + args, env=env,
                        check=True, capture_output=True)
         with open(os.path.join(run_dir, "results.json")) as f:
@@ -273,6 +274,65 @@ def parse_branch_logs(path):
         _, md = self._collect({"xcode": "Xcode 16.4"}, [], actions=False)
         self.assertIn("**NOT RUN**. No test results were found in this run.", md)
         self.assertNotIn("## Suites", md)
+
+
+class BlsCollectResultsTests(unittest.TestCase):
+    """collect_results.py --app bls on a run folder scripts/run_l1_bls.sh writes."""
+
+    _collect = CollectResultsTests._collect
+    _suite = staticmethod(CollectResultsTests._suite)
+    URL = "branchtest://open?l1_scenario=cold_uriScheme"
+
+    def _bls_run(self):
+        """A run of install, organic_open and cold_uriScheme, whose cold_uriScheme failed as known for EMT-6481."""
+        steps = [("L1: build BLS", 0, "build.txt"), ("L1: BLS builds against this checkout", 0, "package.txt"),
+                 ("L1: capture install", 0, "capture-install.log"), ("L1: capture organic_open", 0, "n1-driver.txt"),
+                 ("L1: capture cold_uriScheme", 0, "c2-driver.txt"), ("L1: validator self-tests", 0, "validator-tests.txt"),
+                 ("L1: validate install", 0, "validate-install.txt"),
+                 ("L1: validate organic_open", 0, "validate-organic_open.txt"),
+                 ("L1: validate cold_uriScheme", 1, "validate-cold_uriScheme.txt")]
+        with open(os.path.join(THIS_DIR, "fixtures", "cold_uriScheme_two_launch_calls.txt")) as f:
+            two_pairs = f.read()
+        files = {"validate-install.txt": PASSED, "validate-organic_open.txt": PASSED,
+                 "validate-cold_uriScheme.txt": "--- VALIDATION FAILED ---\n"
+                                                "FAILED: Expected 1 '/v3/deeplink' request(s), captured 2.\n",
+                 "c2/wire-cold_uriScheme.txt": two_pairs, "known-failure-cold_uriScheme.txt": "EMT-6481\n",
+                 "urls.txt": f"cold_uriScheme {self.URL}\n"}
+        return {"xcode": "Xcode 26.3", "BLS": "8df24f2" + "0" * 33}, steps, files
+
+    def _scenario(self, results, sid):
+        return next(s for s in results["scenarios"] if s["id"] == sid)
+
+    def test_a_bls_run_reports_its_own_setup_steps_and_title(self):
+        results, _ = self._collect(*self._bls_run(), actions=False, app="bls")
+        self.assertEqual(results["title"], "iOS SDK on Branch Link Simulator")
+        self.assertEqual([row["name"] for row in results["tables"][0]["rows"]],
+                         ["build BLS", "BLS builds against this checkout",
+                          "install: a launch with no link on a fresh install"])
+        self.assertIn("Branch Link Simulator 8df24f200000", results["environment"])
+        self.assertEqual(self._suite(results, "L1 wire contracts on BLS")["detail"], "scripts/run_l1_bls.sh")
+
+    def test_a_known_failure_names_its_ticket(self):
+        results, _ = self._collect(*self._bls_run(), actions=False, app="bls")
+        c2 = self._scenario(results, "C2")
+        self.assertEqual(c2["result"], "fail")
+        self.assertEqual(c2["failures"][0], "known failure, EMT-6481: it does not fail the run")
+
+    def test_the_delivered_url_comes_from_the_run(self):
+        results, _ = self._collect(*self._bls_run(), actions=False, app="bls")
+        row = self._scenario(results, "C2")["wire"][0]["rows"][0]
+        self.assertEqual((row["request"], row["expected"]), ("All requests", self.URL))
+
+    def test_a_scenario_left_out_of_the_run_says_so(self):
+        results, _ = self._collect(*self._bls_run(), actions=False, app="bls")
+        w1 = self._scenario(results, "W1")
+        self.assertEqual((w1["result"], w1["reason"]), ("not run", "this run's SCENARIOS left it out"))
+
+    def test_a_universal_link_is_checked_against_openurl(self):
+        results, _ = self._collect(*self._bls_run(), actions=False, app="bls")
+        w1 = self._scenario(results, "W1")
+        self.assertIn("exactly one openURL", w1["asserts"][-2])
+        self.assertTrue(any("BLS's last lifecycle transition" in a for a in w1["asserts"]), w1["asserts"])
 
 
 class ReportStepWiringTests(unittest.TestCase):

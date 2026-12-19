@@ -36,3 +36,6 @@ vendor
 DeepLinkDemo/DeepLinkDemo.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
 
 *.local.xcconfig
+
+# scripts/run_l1_bls.sh
+l1-bls/

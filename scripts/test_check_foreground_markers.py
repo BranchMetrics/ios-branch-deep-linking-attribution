@@ -198,6 +198,19 @@ class WarmHttpsMarkerTests(unittest.TestCase):
         self.assertIn("'applicationDidEnterBackground'", failed[0])
         self.assertIn("'applicationDidBecomeActive' marker after delivery, found 0", failed[1])
 
+    def test_an_openurl_delivery_passes_with_delivery_openurl(self):
+        # Branch Link Simulator, a SwiftUI app, gets a Universal Link through onOpenURL.
+        self.extra_args = ("--scenario", "warm_https_onNewIntent", "--delivery", "openURL")
+        code, output, failed = self._main(WARM_PRE, WARM_PRE + WARM_DELTA)
+        self.assertEqual((code, failed), (0, []), output)
+        self.assertIn("delta: openURL=1", output)
+
+    def test_a_continue_user_activity_delivery_fails_with_delivery_openurl(self):
+        self.extra_args = ("--scenario", "warm_https_onNewIntent", "--delivery", "openURL")
+        code, output, failed = self._main(W1_PRE, W1_PRE + W1_DELTA)
+        self.assertEqual(code, 1)
+        self.assertIn("Expected exactly 1 'openURL' marker after delivery, found 0.", failed[0])
+
 
 class HotHttpsForegroundMarkerTests(unittest.TestCase):
     """hot_https_foreground reached a foregrounded app: one continueUserActivity, no transition."""
