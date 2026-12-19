@@ -1,6 +1,6 @@
 //
 //  TestScrollHelpers.swift
-//  TestBed-GPTDriverTests
+//  TestBed-WireTests
 //
 //  Small XCUITest helpers shared by the Deterministic wire tests. XCUITest has
 //  no built-in "scroll until visible" primitive — elements below

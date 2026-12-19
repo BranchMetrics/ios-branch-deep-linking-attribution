@@ -1,6 +1,6 @@
 //
 //  ColdLinkWireValidationTest.swift
-//  TestBed-GPTDriverTests
+//  TestBed-WireTests
 //
 //  Drives a Universal Link into a freshly launched process so the capture
 //  holds the link-open sequence rather than an organic one.

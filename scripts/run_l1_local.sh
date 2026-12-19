@@ -29,7 +29,7 @@ SIM_RUNTIME="${SIM_RUNTIME:-iOS-18-5}"
 SIM_DEVICE_TYPE="${SIM_DEVICE_TYPE:-iPhone-16}"
 export DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-./DerivedData}"
 export BUNDLE_ID="io.branch.sdk.Branch-TestBed"
-export PROJECT_PATH="Branch-TestBed/Branch-TestBed.xcodeproj" SCHEME="TestBed-GPTDriverTests" SIM_OS=latest
+export PROJECT_PATH="Branch-TestBed/Branch-TestBed.xcodeproj" SCHEME="TestBed-WireTests" SIM_OS=latest
 LINK="https://bnctestbed.app.link/7HTLJ2jXi3b"
 
 fail() { echo "ERROR: $*" >&2; exit 2; }
@@ -115,7 +115,7 @@ for pair in install:L1WireValidationTest cold_firstInstall:ColdLinkWireValidatio
     runs "$name" || continue
     scenario "$name"
     step "L1: capture $name" "capture-$name.log" \
-        env ONLY_TESTING="TestBed-GPTDriverTests/${pair#*:}" OUTPUT_LOG="$OUT/wire-$name.txt" UNINSTALL_FIRST=1 \
+        env ONLY_TESTING="TestBed-WireTests/${pair#*:}" OUTPUT_LOG="$OUT/wire-$name.txt" UNINSTALL_FIRST=1 \
             ./scripts/run_l1_instrumented.sh
 done
 

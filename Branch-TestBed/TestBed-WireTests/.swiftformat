@@ -1,4 +1,4 @@
-# SwiftFormat local config for TestBed-GPTDriverTests.
+# SwiftFormat local config for TestBed-WireTests.
 #
 # Disables the trailingCommas rule so multi-line array/dict literals
 # don't get a trailing comma appended — that would conflict with the

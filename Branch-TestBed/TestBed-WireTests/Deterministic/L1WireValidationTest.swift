@@ -1,6 +1,6 @@
 //
 //  L1WireValidationTest.swift
-//  TestBed-GPTDriverTests
+//  TestBed-WireTests
 //
 //  Layer 1 wire validation test.
 //

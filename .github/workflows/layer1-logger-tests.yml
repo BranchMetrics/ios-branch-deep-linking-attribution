@@ -153,7 +153,7 @@ jobs:
         run: |
           xcodebuild build-for-testing \
             -project Branch-TestBed/Branch-TestBed.xcodeproj \
-            -scheme TestBed-GPTDriverTests \
+            -scheme TestBed-WireTests \
             -derivedDataPath ./DerivedData \
             -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }},OS=latest" \
             CODE_SIGNING_ALLOWED=YES \
@@ -211,11 +211,11 @@ jobs:
           SIM_NAME: ${{ steps.sim.outputs.name }}
           SIM_OS: latest
           PROJECT_PATH: Branch-TestBed/Branch-TestBed.xcodeproj
-          SCHEME: TestBed-GPTDriverTests
+          SCHEME: TestBed-WireTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
           echo install > "$RUNNER_TEMP/l1-scenario"
-          ONLY_TESTING=TestBed-GPTDriverTests/L1WireValidationTest \
+          ONLY_TESTING=TestBed-WireTests/L1WireValidationTest \
           OUTPUT_LOG=wire-install.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Capture cold_firstInstall, a link with no prior install
@@ -225,11 +225,11 @@ jobs:
           SIM_NAME: ${{ steps.sim.outputs.name }}
           SIM_OS: latest
           PROJECT_PATH: Branch-TestBed/Branch-TestBed.xcodeproj
-          SCHEME: TestBed-GPTDriverTests
+          SCHEME: TestBed-WireTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
           echo cold_firstInstall > "$RUNNER_TEMP/l1-scenario"
-          ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkWireValidationTest \
+          ONLY_TESTING=TestBed-WireTests/ColdLinkWireValidationTest \
           OUTPUT_LOG=wire-cold_firstInstall.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Capture cold_https, a link on a device that already has the app
@@ -239,11 +239,11 @@ jobs:
           SIM_NAME: ${{ steps.sim.outputs.name }}
           SIM_OS: latest
           PROJECT_PATH: Branch-TestBed/Branch-TestBed.xcodeproj
-          SCHEME: TestBed-GPTDriverTests
+          SCHEME: TestBed-WireTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
           echo cold_https > "$RUNNER_TEMP/l1-scenario"
-          ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkInstalledWireValidationTest \
+          ONLY_TESTING=TestBed-WireTests/ColdLinkInstalledWireValidationTest \
           OUTPUT_LOG=wire-cold_https.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       # cold_uriScheme: a scheme URL starts the TestBed from LaunchServices on a
@@ -867,7 +867,7 @@ jobs:
         run: |
           xcodebuild build-for-testing \
             -project Branch-TestBed/Branch-TestBed.xcodeproj \
-            -scheme TestBed-GPTDriverTests \
+            -scheme TestBed-WireTests \
             -derivedDataPath ./DerivedData \
             -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }},OS=latest" \
             CODE_SIGNING_ALLOWED=NO \
@@ -880,10 +880,10 @@ jobs:
           SIM_NAME: ${{ steps.sim.outputs.name }}
           SIM_OS: latest
           PROJECT_PATH: Branch-TestBed/Branch-TestBed.xcodeproj
-          SCHEME: TestBed-GPTDriverTests
+          SCHEME: TestBed-WireTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
-          ONLY_TESTING=TestBed-GPTDriverTests/L1WireValidationTest \
+          ONLY_TESTING=TestBed-WireTests/L1WireValidationTest \
           OUTPUT_LOG=wire-install.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Capture cold_firstInstall, a link with no prior install
@@ -892,10 +892,10 @@ jobs:
           SIM_NAME: ${{ steps.sim.outputs.name }}
           SIM_OS: latest
           PROJECT_PATH: Branch-TestBed/Branch-TestBed.xcodeproj
-          SCHEME: TestBed-GPTDriverTests
+          SCHEME: TestBed-WireTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
-          ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkWireValidationTest \
+          ONLY_TESTING=TestBed-WireTests/ColdLinkWireValidationTest \
           OUTPUT_LOG=wire-cold_firstInstall.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Capture cold_https, a link on a device that already has the app
@@ -904,10 +904,10 @@ jobs:
           SIM_NAME: ${{ steps.sim.outputs.name }}
           SIM_OS: latest
           PROJECT_PATH: Branch-TestBed/Branch-TestBed.xcodeproj
-          SCHEME: TestBed-GPTDriverTests
+          SCHEME: TestBed-WireTests
           BUNDLE_ID: io.branch.sdk.Branch-TestBed
         run: |
-          ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkInstalledWireValidationTest \
+          ONLY_TESTING=TestBed-WireTests/ColdLinkInstalledWireValidationTest \
           OUTPUT_LOG=wire-cold_https.txt UNINSTALL_FIRST=1 ./scripts/run_l1_instrumented.sh
 
       - name: Set up Python

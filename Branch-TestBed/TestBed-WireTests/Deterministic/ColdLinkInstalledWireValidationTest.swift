@@ -1,6 +1,6 @@
 //
 //  ColdLinkInstalledWireValidationTest.swift
-//  TestBed-GPTDriverTests
+//  TestBed-WireTests
 //
 //  cold_https: a Universal Link into a freshly launched process on a device
 //  that already has the app. Establishes that install itself rather than

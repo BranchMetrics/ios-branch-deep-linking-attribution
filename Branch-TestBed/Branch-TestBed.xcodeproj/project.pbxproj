@@ -217,7 +217,7 @@
 		67F270881BA9FCFF002546A7 /* CoreSpotlight.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreSpotlight.framework; path = System/Library/Frameworks/CoreSpotlight.framework; sourceTree = SDKROOT; };
 		704F26B57C08A695724807D8 /* TestScrollHelpers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TestScrollHelpers.swift; sourceTree = "<group>"; };
 		7E6B3B511AA42D0E005F45BF /* Branch-SDK-Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Branch-SDK-Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
-		ACF0972B844F3483686EF054 /* TestBed-GPTDriverTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "TestBed-GPTDriverTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		ACF0972B844F3483686EF054 /* TestBed-WireTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "TestBed-WireTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C10A6DE029A97E440061A851 /* TestStoreKitConfig.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = TestStoreKitConfig.storekit; sourceTree = "<group>"; };
 		C10A6DE529A995590061A851 /* StoreKitTestCertificate.cer */ = {isa = PBXFileReference; lastKnownFileType = file; path = StoreKitTestCertificate.cer; sourceTree = "<group>"; };
 		C10C61A9282481FB00761D7E /* BranchShareLinkTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BranchShareLinkTests.m; sourceTree = "<group>"; };
@@ -238,7 +238,7 @@
 		E1A0002C0000000000000AC2 /* DeepLinkWireValidationTest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeepLinkWireValidationTest.swift; sourceTree = "<group>"; };
 		E1A0002D0000000000000AD2 /* ColdLinkWireValidationTest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ColdLinkWireValidationTest.swift; sourceTree = "<group>"; };
 		E1A0002E0000000000000AE2 /* ColdLinkInstalledWireValidationTest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ColdLinkInstalledWireValidationTest.swift; sourceTree = "<group>"; };
-		E50AA43771267258B0293FD1 /* TestBed-GPTDriverTests-Bridging-Header.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "TestBed-GPTDriverTests-Bridging-Header.h"; sourceTree = "<group>"; };
+		E50AA43771267258B0293FD1 /* TestBed-WireTests-Bridging-Header.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "TestBed-WireTests-Bridging-Header.h"; sourceTree = "<group>"; };
 		E72489D028E40D0200DCD8FD /* PasteControlViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PasteControlViewController.h; sourceTree = "<group>"; };
 		E72489D128E40D0200DCD8FD /* PasteControlViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PasteControlViewController.m; sourceTree = "<group>"; };
 		E7A728BC2AA9A112009343B7 /* BNCAPIServerTest.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BNCAPIServerTest.m; sourceTree = "<group>"; };
@@ -379,16 +379,16 @@
 			path = cannedData;
 			sourceTree = "<group>";
 		};
-		6582C60A6E8FB0C91C7EBE0C /* TestBed-GPTDriverTests */ = {
+		6582C60A6E8FB0C91C7EBE0C /* TestBed-WireTests */ = {
 			isa = PBXGroup;
 			children = (
-				E50AA43771267258B0293FD1 /* TestBed-GPTDriverTests-Bridging-Header.h */,
+				E50AA43771267258B0293FD1 /* TestBed-WireTests-Bridging-Header.h */,
 				49114296F0B11A2DEB7FFECD /* Info.plist */,
 				BE4A694F8CCA8A9DE816FD35 /* Deterministic */,
 				704F26B57C08A695724807D8 /* TestScrollHelpers.swift */,
 			);
-			name = "TestBed-GPTDriverTests";
-			path = "TestBed-GPTDriverTests";
+			name = "TestBed-WireTests";
+			path = "TestBed-WireTests";
 			sourceTree = "<group>";
 		};
 		670016571940F51400A9E103 = {
@@ -405,7 +405,7 @@
 				E7AC74612DB064BC002D8C40 /* Reflection_ODM_Tests */,
 				670016621940F51400A9E103 /* Frameworks */,
 				670016611940F51400A9E103 /* Products */,
-				6582C60A6E8FB0C91C7EBE0C /* TestBed-GPTDriverTests */,
+				6582C60A6E8FB0C91C7EBE0C /* TestBed-WireTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -416,7 +416,7 @@
 				7E6B3B511AA42D0E005F45BF /* Branch-SDK-Tests.xctest */,
 				5F8B7B3B21B5F5CD009CE0A6 /* Branch-SDK-Unhosted-Tests.xctest */,
 				E7AC74602DB064BC002D8C40 /* Reflection_ODM_Tests.xctest */,
-				ACF0972B844F3483686EF054 /* TestBed-GPTDriverTests.xctest */,
+				ACF0972B844F3483686EF054 /* TestBed-WireTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -561,9 +561,9 @@
 			productReference = 7E6B3B511AA42D0E005F45BF /* Branch-SDK-Tests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		AAC5A9A76F3DBB04E6638F31 /* TestBed-GPTDriverTests */ = {
+		AAC5A9A76F3DBB04E6638F31 /* TestBed-WireTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 7C4C785331DF108512EC93F2 /* Build configuration list for PBXNativeTarget "TestBed-GPTDriverTests" */;
+			buildConfigurationList = 7C4C785331DF108512EC93F2 /* Build configuration list for PBXNativeTarget "TestBed-WireTests" */;
 			buildPhases = (
 				830B3D68A4D135BCDED3AF12 /* Sources */,
 				1C5D3599943B2AF1082E434F /* Frameworks */,
@@ -574,11 +574,11 @@
 			dependencies = (
 				98FBE51F1B1C9827C2CF0EA6 /* PBXTargetDependency */,
 			);
-			name = "TestBed-GPTDriverTests";
+			name = "TestBed-WireTests";
 			packageProductDependencies = (
 			);
-			productName = "TestBed-GPTDriverTests";
-			productReference = ACF0972B844F3483686EF054 /* TestBed-GPTDriverTests.xctest */;
+			productName = "TestBed-WireTests";
+			productReference = ACF0972B844F3483686EF054 /* TestBed-WireTests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 		E7AC745F2DB064BC002D8C40 /* Reflection_ODM_Tests */ = {
@@ -672,7 +672,7 @@
 				7E6B3B501AA42D0E005F45BF /* Branch-SDK-Tests */,
 				5F8B7B3A21B5F5CD009CE0A6 /* Branch-SDK-Unhosted-Tests */,
 				E7AC745F2DB064BC002D8C40 /* Reflection_ODM_Tests */,
-				AAC5A9A76F3DBB04E6638F31 /* TestBed-GPTDriverTests */,
+				AAC5A9A76F3DBB04E6638F31 /* TestBed-WireTests */,
 			);
 		};
 /* End PBXProject section */
@@ -890,7 +890,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/Branch-TestBed",
 				);
-				INFOPLIST_FILE = "TestBed-GPTDriverTests/Info.plist";
+				INFOPLIST_FILE = "TestBed-WireTests/Info.plist";
 				INFOPLIST_KEY_UIRequiredDeviceCapabilities = "$(inherited)";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -898,10 +898,10 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.branch.TestBed-GPTDriverTests";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.branch.TestBed-WireTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
-				SWIFT_OBJC_BRIDGING_HEADER = "TestBed-GPTDriverTests/TestBed-GPTDriverTests-Bridging-Header.h";
+				SWIFT_OBJC_BRIDGING_HEADER = "TestBed-WireTests/TestBed-WireTests-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "Branch-TestBed";
@@ -1215,7 +1215,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/Branch-TestBed",
 				);
-				INFOPLIST_FILE = "TestBed-GPTDriverTests/Info.plist";
+				INFOPLIST_FILE = "TestBed-WireTests/Info.plist";
 				INFOPLIST_KEY_UIRequiredDeviceCapabilities = "$(inherited)";
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1223,10 +1223,10 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.branch.TestBed-GPTDriverTests";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.branch.TestBed-WireTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
-				SWIFT_OBJC_BRIDGING_HEADER = "TestBed-GPTDriverTests/TestBed-GPTDriverTests-Bridging-Header.h";
+				SWIFT_OBJC_BRIDGING_HEADER = "TestBed-WireTests/TestBed-WireTests-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "Branch-TestBed";
@@ -1333,7 +1333,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		7C4C785331DF108512EC93F2 /* Build configuration list for PBXNativeTarget "TestBed-GPTDriverTests" */ = {
+		7C4C785331DF108512EC93F2 /* Build configuration list for PBXNativeTarget "TestBed-WireTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA4A3EF83BDE3C4D3218FF4D /* Release */,

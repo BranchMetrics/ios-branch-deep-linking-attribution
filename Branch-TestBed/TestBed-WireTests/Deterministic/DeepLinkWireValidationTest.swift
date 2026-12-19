@@ -1,6 +1,6 @@
 //
 //  DeepLinkWireValidationTest.swift
-//  TestBed-GPTDriverTests
+//  TestBed-WireTests
 //
 //  Drives a deep link resolution so `/v3/deeplink` appears in the capture
 //  that scripts/validate_l1_logs.py enforces. Without this driver the
