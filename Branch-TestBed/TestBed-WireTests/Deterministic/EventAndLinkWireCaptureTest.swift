@@ -1,6 +1,6 @@
 //
 //  EventAndLinkWireCaptureTest.swift
-//  TestBed-GPTDriverTests
+//  TestBed-WireTests
 //
 //  Wire-capture driver for EMT-4022 (event / link endpoint schema survey).
 //

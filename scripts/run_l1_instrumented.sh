@@ -15,9 +15,9 @@
 #   SIM_NAME             - simulator device name (default "iPhone 16")
 #   SIM_OS               - simulator iOS version, "latest" or explicit (default "latest")
 #   PROJECT_PATH         - path to .xcodeproj (default Branch-TestBed/Branch-TestBed.xcodeproj)
-#   SCHEME               - scheme name (default TestBed-GPTDriverTests)
+#   SCHEME               - scheme name (default TestBed-WireTests)
 #   ONLY_TESTING         - xcodebuild -only-testing selector (default
-#                          TestBed-GPTDriverTests/L1WireValidationTest)
+#                          TestBed-WireTests/L1WireValidationTest)
 #   BUNDLE_ID            - TestBed app bundle id (default io.branch.sdk.Branch-TestBed)
 #   OUTPUT_LOG           - destination for the pulled file (default branchlogs.txt)
 #   UNINSTALL_FIRST      - 1 (default) wipes the app before running, so the SDK
@@ -40,8 +40,8 @@ DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-./DerivedData}"
 SIM_NAME="${SIM_NAME:-iPhone 16}"
 SIM_OS="${SIM_OS:-latest}"
 PROJECT_PATH="${PROJECT_PATH:-Branch-TestBed/Branch-TestBed.xcodeproj}"
-SCHEME="${SCHEME:-TestBed-GPTDriverTests}"
-ONLY_TESTING="${ONLY_TESTING:-TestBed-GPTDriverTests/L1WireValidationTest}"
+SCHEME="${SCHEME:-TestBed-WireTests}"
+ONLY_TESTING="${ONLY_TESTING:-TestBed-WireTests/L1WireValidationTest}"
 BUNDLE_ID="${BUNDLE_ID:-io.branch.sdk.Branch-TestBed}"
 OUTPUT_LOG="${OUTPUT_LOG:-branchlogs.txt}"
 UNINSTALL_FIRST="${UNINSTALL_FIRST:-1}"

@@ -1,4 +1,4 @@
-# TestBed-GPTDriverTests
+# TestBed-WireTests
 
 Keyless wire-validation harness for the Branch iOS SDK TestBed.
 
@@ -7,8 +7,6 @@ sends real requests. The SDK's advanced log callback in the TestBed writes every
 to `branchlogs.txt` in the app's Documents directory, and the scripts in `scripts/` pull that file
 out of the simulator and validate it. No test here needs a credential or any service beyond the
 Branch API the SDK itself calls.
-
-The target name is historical and will be renamed separately.
 
 ## Tests
 
@@ -38,7 +36,7 @@ capture separate.
 ./scripts/getSimulator
 xcodebuild build-for-testing \
   -project Branch-TestBed/Branch-TestBed.xcodeproj \
-  -scheme TestBed-GPTDriverTests \
+  -scheme TestBed-WireTests \
   -derivedDataPath ./DerivedData \
   -destination "platform=iOS Simulator,name=$(cat ./iphoneSim),OS=latest" \
   CODE_SIGNING_ALLOWED=NO

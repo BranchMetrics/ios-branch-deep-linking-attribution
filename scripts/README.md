@@ -50,7 +50,7 @@ rule any more — a scenario that requires an open says so in its contract.
 python3 scripts/validate_l1_logs.py branchlogs.txt --scenario install
 
 # deeplink: taps "Request DeepLink", which posts /v3/deeplink
-ONLY_TESTING=TestBed-GPTDriverTests/DeepLinkWireValidationTest \
+ONLY_TESTING=TestBed-WireTests/DeepLinkWireValidationTest \
 OUTPUT_LOG=branchlogs-deeplink.txt \
   ./scripts/run_l1_instrumented.sh
 python3 scripts/validate_l1_logs.py branchlogs-deeplink.txt --scenario deeplink
@@ -61,7 +61,7 @@ python3 scripts/validate_l1_logs.py branchlogs-deeplink.txt --scenario deeplink
 # TestBed puts the link in the scene's connection options
 # (TestBedDeepLinkTestHook), as iOS does for a scene-based app, so the launch
 # sends no /v3/deeplink without a URL. Expect one /v3/deeplink, then one open.
-ONLY_TESTING=TestBed-GPTDriverTests/ColdLinkInstalledWireValidationTest \
+ONLY_TESTING=TestBed-WireTests/ColdLinkInstalledWireValidationTest \
 OUTPUT_LOG=wire-cold_https.txt ./scripts/run_l1_instrumented.sh
 python3 scripts/validate_l1_logs.py wire-cold_https.txt --scenario cold_https
 ```

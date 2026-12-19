@@ -29,8 +29,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AAC5A9A76F3DBB04E6638F31"
-               BuildableName = "TestBed-GPTDriverTests.xctest"
-               BlueprintName = "TestBed-GPTDriverTests"
+               BuildableName = "TestBed-WireTests.xctest"
+               BlueprintName = "TestBed-WireTests"
                ReferencedContainer = "container:Branch-TestBed.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -47,8 +47,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AAC5A9A76F3DBB04E6638F31"
-               BuildableName = "TestBed-GPTDriverTests.xctest"
-               BlueprintName = "TestBed-GPTDriverTests"
+               BuildableName = "TestBed-WireTests.xctest"
+               BlueprintName = "TestBed-WireTests"
                ReferencedContainer = "container:Branch-TestBed.xcodeproj">
             </BuildableReference>
          </TestableReference>
