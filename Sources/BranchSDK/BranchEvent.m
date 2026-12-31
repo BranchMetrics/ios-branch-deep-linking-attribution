@@ -247,17 +247,21 @@ BranchStandardEvent BranchStandardEventOptOut                 = @"OPT_OUT";
         [[BranchLogger shared] logError:[NSString stringWithFormat:@"Invalid event type '%@' or empty string.", NSStringFromClass(_eventName.class)] error:nil];
 
         if (completion) {
-            NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"Invalid event type"];
+            NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"-[BranchEvent logEventWithCompletion:] requires a non-empty event name."];
             completion(NO, error);
         }
         return;
     }
     
-    // logEvent requests without a completion are automatically retried later
     if (completion != nil && [[BNCReachability shared] reachabilityStatus] == nil) {
         if (completion) {
-            NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"No connectivity"];
-            completion(NO, error);
+            NSError *connectivityError = [NSError errorWithDomain:NSURLErrorDomain
+                                                             code:NSURLErrorNotConnectedToInternet
+                                                         userInfo:@{
+                NSLocalizedDescriptionKey: @"The Internet connection appears to be offline.",
+                NSLocalizedFailureReasonErrorKey: @"-[BranchEvent logEventWithCompletion:] did not send the event because the device is offline."
+            }];
+            completion(NO, [NSError branchErrorByAnnotatingRetryable:connectivityError]);
         }
         return;
     }

@@ -1346,7 +1346,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
     BNCSpotlightService *spotlightService = [[BNCSpotlightService alloc] init];
 
     if (!universalObject) {
-        NSError* error = [NSError branchErrorWithCode:BNCInitError localizedMessage:@"Branch Universal Object is nil"];
+        NSError* error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage:@"-[Branch indexOnSpotlightWithBranchUniversalObject:linkProperties:completion:] requires a BranchUniversalObject."];
         if (completion) completion(universalObject,nil,error);
         return;
     } else {

@@ -337,7 +337,7 @@ BranchCondition _Nonnull BranchConditionRefurbished   = @"REFURBISHED";
 
 - (NSString *)getShortUrlWithLinkProperties:(BranchLinkProperties *)linkProperties {
     if (!self.canonicalIdentifier && !self.title) {
-        [[BranchLogger shared] logWarning:@"A canonicalIdentifier or title are required to uniquely identify content, so could not generate a URL." error:nil];
+        [[BranchLogger shared] logWarning:@"A canonicalIdentifier or title is required to uniquely identify content, so could not generate a URL." error:nil];
 
         return nil;
     }
@@ -350,7 +350,7 @@ BranchCondition _Nonnull BranchConditionRefurbished   = @"REFURBISHED";
     if (!self.canonicalIdentifier && !self.title) {
         NSString *message = @"Could not generate a URL.";
         NSError *error = [NSError branchErrorWithCode:BNCContentIdentifierError localizedMessage:message];
-        [[BranchLogger shared] logWarning:@"TODO: replace this error" error:error];
+        [[BranchLogger shared] logWarning:@"Could not generate a URL." error:error];
         if (callback) callback([BNCPreferenceHelper sharedInstance].userUrl, error);
         return;
     }
@@ -364,7 +364,7 @@ BranchCondition _Nonnull BranchConditionRefurbished   = @"REFURBISHED";
     if (!self.canonicalIdentifier && !self.title) {
         NSString *message = @"Could not generate a URL.";
         NSError *error = [NSError branchErrorWithCode:BNCContentIdentifierError localizedMessage:message];
-        [[BranchLogger shared] logWarning:@"TODO: replace this error" error:error];
+        [[BranchLogger shared] logWarning:@"Could not generate a URL." error:error];
         return nil;
     }
     
@@ -486,7 +486,7 @@ BranchCondition _Nonnull BranchConditionRefurbished   = @"REFURBISHED";
             }
         }];
     } else {
-        NSError *error = [NSError branchErrorWithCode:BNCSpotlightPublicIndexError localizedMessage:@"Publically indexed cannot be removed from Spotlight"];
+        NSError *error = [NSError branchErrorWithCode:BNCSpotlightPublicIndexError localizedMessage:@"Publicly indexed content cannot be removed from Spotlight."];
         if (completion) completion(error);
     }
 }

@@ -166,11 +166,13 @@
         
         if (error) {
             if ([NSError branchDNSBlockingError:error]) {
-                NSError *dnsError = [NSError branchErrorWithCode:BNCDNSAdBlockerError];
+                NSError *dnsError = [NSError branchErrorWithCode:BNCDNSAdBlockerError error:error];
                 [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible DNS Ad Blocker. Giving up on QR code request. Underlying error: %@", error] error:dnsError];
+                completion(nil, dnsError);
             } else if ([NSError branchVPNBlockingError:error]) {
-                NSError *vpnError = [NSError branchErrorWithCode:BNCVPNAdBlockerError];
+                NSError *vpnError = [NSError branchErrorWithCode:BNCVPNAdBlockerError error:error];
                 [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible VPN Ad Blocker. Giving up on QR code request. Underlying error: %@", error] error:vpnError];
+                completion(nil, vpnError);
             } else {
                 [[BranchLogger shared] logError:@"QR Code request failed" error:error];
                 completion(nil, error);

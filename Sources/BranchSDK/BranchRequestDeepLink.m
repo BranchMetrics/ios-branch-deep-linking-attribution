@@ -68,6 +68,8 @@
         if (self.callback) {
             self.callback(NO, error);
         }
+        // The app open still counts. The link identifiers are kept, so the open carries them.
+        [[Branch sharedInstance] sendAutomaticUnattributedOpen];
         return;
     }
     NSDictionary *data = response.data;
