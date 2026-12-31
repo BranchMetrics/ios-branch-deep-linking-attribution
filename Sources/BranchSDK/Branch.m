@@ -185,7 +185,6 @@ void ForceCategoriesToLoad(void) {
 - (void)requestDeepLinkData:(nullable NSString *)branchLink;
 - (void)requestDeepLinkData:(nullable NSString *)branchLink sceneIdentifier:(nullable NSString *)sceneIdentifier;
 - (void)enqueueUnattributedOpen;
-- (void)enqueueUnattributedOpenCallingHandler:(BOOL)callHandler;
 - (void)enqueueAttributedOpenWithResponseData:(NSDictionary *)responseData;
 - (void)enqueueOpenRequest:(BranchRequestOpen *)openReq;
 - (BOOL)shouldSendAutomaticUnattributedOpen;
@@ -1543,7 +1542,7 @@ static callbackForTracingRequests bnc_tracingCallback = nil;
         [[BranchLogger shared] logVerbose:[NSString stringWithFormat:@"applicationDidBecomeActive installOrOpenInQueue %d shouldSend %d", installOrOpenInQueue, shouldSend] error:nil];
 
         if (shouldSend) {
-            [self enqueueUnattributedOpenCallingHandler:YES];
+            [self enqueueUnattributedOpen];
         }
     });
 }
@@ -2387,7 +2386,7 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
 
     dispatch_async(self.isolationQueue, ^(){
         if (![self shouldSendDeferredForegroundOpen]) return;
-        [self enqueueUnattributedOpenCallingHandler:YES];
+        [self enqueueUnattributedOpen];
     });
 }
 
@@ -2405,12 +2404,8 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
     return YES;
 }
 
+// Enqueues the organic open.
 - (void)enqueueUnattributedOpen {
-    [self enqueueUnattributedOpenCallingHandler:NO];
-}
-
-// Enqueues the organic open. When callHandler is YES the fallback deep link handler receives its result.
-- (void)enqueueUnattributedOpenCallingHandler:(BOOL)callHandler {
     [[BranchLogger shared] logDebug:@"sendOpen called" error:nil];
 
     if (self.preferenceHelper.attributionLevelNone) {
@@ -2419,7 +2414,7 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
         return;
     }
 
-    BranchRequestOpen *openReq = [self openRequestCallingHandler:callHandler];
+    BranchRequestOpen *openReq = [self openRequest];
     [self enqueueOpenRequest:openReq];
 }
 
@@ -2451,12 +2446,6 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
 
 // Notifies the delegate and builds an open request with the shared completion handling.
 - (BranchRequestOpen *)openRequest {
-    return [self openRequestCallingHandler:NO];
-}
-
-// Builds an open request. When callHandler is YES the fallback deep link handler receives the open's
-// result with a nil scene.
-- (BranchRequestOpen *)openRequestCallingHandler:(BOOL)callHandler {
     NSURL *URL = (self.preferenceHelper.referringURL.length) ? [NSURL URLWithString:self.preferenceHelper.referringURL] : nil;
     if ([self.delegate respondsToSelector:@selector(branch:willStartSessionWithURL:)]) {
         [self.delegate branch:self willStartSessionWithURL:URL];
@@ -2465,20 +2454,13 @@ static BOOL bnc_didWarnOpenWaitsForSendOpen = NO;
     callbackWithStatus openCallback = ^(BOOL success, NSError *error) {
         // callback on main, this is generally what the client expects and maintains our previous behavior
         dispatch_async(dispatch_get_main_queue(), ^ {
-            callbackWithParamsAndScene handler = callHandler ? [self fallbackDeepLinkHandler] : nil;
             if (error) {
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"sendOpen failed with error: %@", error] error:error];
                 [self handleInitFailure:error];
-                if (handler) {
-                    handler(@{}, error, nil);
-                }
             } else {
                 [self handleInitSuccess];
                 NSDictionary *params = [self getLatestReferringParams];
                 [[BranchLogger shared] logDebug:[NSString stringWithFormat:@"sendOpen completed with params: %@", params] error:nil];
-                if (handler) {
-                    handler(params ?: @{}, nil, nil);
-                }
             }
         });
     };
