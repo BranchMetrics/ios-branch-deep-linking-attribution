@@ -35,7 +35,7 @@
 
     XCTAssert(error.domain == [NSError bncErrorDomain]);
     XCTAssert(error.code == BNCServerProblemError);
-    XCTAssert([error.localizedDescription isEqualToString: @"Trouble reaching the Branch servers, please try again shortly."]);
+    XCTAssert([error.localizedDescription isEqualToString: @"The Branch servers returned an error."]);
     
     XCTAssert(error.userInfo[NSUnderlyingErrorKey] == underlyingError);
     XCTAssert([error.localizedFailureReason isEqualToString:@"The file doesn’t exist."]);
@@ -194,22 +194,22 @@ static NSString * const kFallbackMessage = @"Branch encountered an error.";
         @(BNCInitError):                    @[ @"The Branch user session has not been initialized.", @NO ],
         @(BNCDuplicateResourceError):       @[ @"A resource with this identifier already exists.", @NO ],
         @(BNCBadRequestError):              @[ @"The network request was invalid.", @NO ],
-        @(BNCServerProblemError):           @[ @"Trouble reaching the Branch servers, please try again shortly.", @YES ],
+        @(BNCServerProblemError):           @[ @"The Branch servers returned an error.", @YES ],
         @(BNCNetworkServiceInterfaceError): @[ @"The underlying network service does not conform to the BNCNetworkOperationProtocol.", @NO ],
         @(BNCContentIdentifierError):       @[ @"A canonical identifier or title is required to uniquely identify content.", @NO ],
         @(BNCSpotlightNotAvailableError):   @[ @"The Core Spotlight indexing service is not available on this device.", @NO ],
         @(BNCSpotlightTitleError):          @[ @"Spotlight indexing requires a title.", @NO ],
-        @(BNCSpotlightIdentifierError):     @[ @"The Spotlight identifier is required to remove indexing from spotlight.", @NO ],
+        @(BNCSpotlightIdentifierError):     @[ @"Removing content from Spotlight requires its Spotlight identifier.", @NO ],
         @(BNCSpotlightPublicIndexError):    @[ @"Spotlight cannot remove publicly indexed content.", @NO ],
         @(BNCAttributionLevelNoneError):    @[ @"The request was dropped because the attribution level is NONE. Set the attribution level to a value other than NONE.", @NO ],
         @(BNCGeneralError):                 @[ kFallbackMessage, @NO ],
         @(BNCDNSAdBlockerError):            @[ @"The request was blocked, possibly by an ad blocker or DNS filter.", @NO ],
         @(BNCVPNAdBlockerError):            @[ @"The request was blocked, possibly by a VPN-based ad blocker.", @NO ],
-        @(BNCClassNotFoundError):           @[ @"Class not found (for Dynamic Method invocation).", @NO ],
-        @(BNCMethodNotFoundError):          @[ @"Method not found (for Dynamic Method invocation).", @NO ],
+        @(BNCClassNotFoundError):           @[ @"A class the SDK looks up at runtime was not found.", @NO ],
+        @(BNCMethodNotFoundError):          @[ @"A method the SDK looks up at runtime was not found.", @NO ],
         @(BNCInvalidConfigurationError):    @[ @"The Branch configuration is invalid.", @NO ],
         @(BNCRequestTimeoutError):          @[ @"The Branch servers timed out waiting for the request.", @YES ],
-        @(BNCRateLimitedError):             @[ @"The Branch servers are limiting requests, please try again shortly.", @YES ],
+        @(BNCRateLimitedError):             @[ @"The Branch servers rate limited the request.", @YES ],
     };
 }
 

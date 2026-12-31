@@ -247,7 +247,7 @@ BranchStandardEvent BranchStandardEventOptOut                 = @"OPT_OUT";
         [[BranchLogger shared] logError:[NSString stringWithFormat:@"Invalid event type '%@' or empty string.", NSStringFromClass(_eventName.class)] error:nil];
 
         if (completion) {
-            NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"Invalid event type"];
+            NSError *error = [NSError branchErrorWithCode:BNCGeneralError localizedMessage: @"-[BranchEvent logEventWithCompletion:] requires a non-empty event name."];
             completion(NO, error);
         }
         return;
@@ -259,7 +259,7 @@ BranchStandardEvent BranchStandardEventOptOut                 = @"OPT_OUT";
                                                              code:NSURLErrorNotConnectedToInternet
                                                          userInfo:@{
                 NSLocalizedDescriptionKey: @"The Internet connection appears to be offline.",
-                NSLocalizedFailureReasonErrorKey: @"No connectivity"
+                NSLocalizedFailureReasonErrorKey: @"-[BranchEvent logEventWithCompletion:] did not send the event because the device is offline."
             }];
             completion(NO, [NSError branchErrorByAnnotatingRetryable:connectivityError]);
         }

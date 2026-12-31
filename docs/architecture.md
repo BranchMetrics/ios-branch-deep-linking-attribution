@@ -70,6 +70,11 @@ app callback is suppressed), or it fires the app callback and then `sendOpen:ski
 That second call reaches the network **only if a referring link was resolved**; otherwise it
 calls `clearLinkIdentifiers:`.
 
+If the resolve fails, the app callback gets the error, and with `automaticOpenEvents` on an
+unattributed open is still sent, unless one was already sent this foreground period. Its link
+identifiers are kept, so the open carries them. In manual mode the app's `sendOpen` or the background
+open covers it.
+
 So a link-resolving open is two requests: resolve, then attribute.
 
 `handleUniversalDeepLink_private:` no longer kicks off a session at all. It records

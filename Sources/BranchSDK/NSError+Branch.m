@@ -32,21 +32,21 @@ __attribute__((constructor)) void BNCForceNSErrorCategoryToLoad(void) {
         [messages setObject:@"The Branch user session has not been initialized." forKey:@(BNCInitError)];
         [messages setObject:@"A resource with this identifier already exists." forKey:@(BNCDuplicateResourceError)];
         [messages setObject:@"The network request was invalid." forKey:@(BNCBadRequestError)];
-        [messages setObject:@"Trouble reaching the Branch servers, please try again shortly." forKey:@(BNCServerProblemError)];
+        [messages setObject:@"The Branch servers returned an error." forKey:@(BNCServerProblemError)];
         [messages setObject:@"The underlying network service does not conform to the BNCNetworkOperationProtocol." forKey:@(BNCNetworkServiceInterfaceError)];
         [messages setObject:@"A canonical identifier or title is required to uniquely identify content." forKey:@(BNCContentIdentifierError)];
         [messages setObject:@"The Core Spotlight indexing service is not available on this device." forKey:@(BNCSpotlightNotAvailableError)];
         [messages setObject:@"Spotlight indexing requires a title." forKey:@(BNCSpotlightTitleError)];
-        [messages setObject:@"The Spotlight identifier is required to remove indexing from spotlight." forKey:@(BNCSpotlightIdentifierError)];
+        [messages setObject:@"Removing content from Spotlight requires its Spotlight identifier." forKey:@(BNCSpotlightIdentifierError)];
         [messages setObject:@"Spotlight cannot remove publicly indexed content." forKey:@(BNCSpotlightPublicIndexError)];
         [messages setObject:@"The request was dropped because the attribution level is NONE. Set the attribution level to a value other than NONE." forKey:@(BNCAttributionLevelNoneError)];
         [messages setObject:@"The request was blocked, possibly by an ad blocker or DNS filter." forKey:@(BNCDNSAdBlockerError)];
         [messages setObject:@"The request was blocked, possibly by a VPN-based ad blocker." forKey:@(BNCVPNAdBlockerError)];
-        [messages setObject:@"Class not found (for Dynamic Method invocation)." forKey:@(BNCClassNotFoundError)];
-        [messages setObject:@"Method not found (for Dynamic Method invocation)." forKey:@(BNCMethodNotFoundError)];
+        [messages setObject:@"A class the SDK looks up at runtime was not found." forKey:@(BNCClassNotFoundError)];
+        [messages setObject:@"A method the SDK looks up at runtime was not found." forKey:@(BNCMethodNotFoundError)];
         [messages setObject:@"The Branch configuration is invalid." forKey:@(BNCInvalidConfigurationError)];
         [messages setObject:@"The Branch servers timed out waiting for the request." forKey:@(BNCRequestTimeoutError)];
-        [messages setObject:@"The Branch servers are limiting requests, please try again shortly." forKey:@(BNCRateLimitedError)];
+        [messages setObject:@"The Branch servers rate limited the request." forKey:@(BNCRateLimitedError)];
     });
     
     NSString *errorMessage = [messages objectForKey:@(code)];

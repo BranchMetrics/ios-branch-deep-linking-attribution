@@ -580,7 +580,7 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
     XCTAssertTrue([url hasPrefix:kScenarioUserURL], @"%@", url);
 }
 
-- (void)testVPNAdBlockerIsDeliveredAfterOneAttempt {
+- (void)testVPNAdBlockerIsDeliveredAfterAllAttempts {
     [self forceVPNConnected:YES];
     NSError *raw = [self vpnBlockerShapedError];
     [self scriptTransportError:raw];
@@ -588,10 +588,26 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
     NSError *error = [self shortURLError];
 
     [self assertBranchError:error code:BNCVPNAdBlockerError retryable:NO
-                     reason:raw.localizedDescription attempts:1];
+                     reason:raw.localizedDescription attempts:1 + kScenarioRetryCount];
     NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
     XCTAssertEqualObjects(underlying.domain, NSURLErrorDomain);
     XCTAssertEqual(underlying.code, NSURLErrorCannotConnectToHost);
+}
+
+- (void)testVPNShapedErrorThatClearsOnRetrySucceeds {
+    [self forceVPNConnected:YES];
+    BNCScenarioStep *refused = [BNCScenarioStep new];
+    refused.error = [self vpnBlockerShapedError];
+    BNCScenarioStep *success = [BNCScenarioStep new];
+    success.status = 200;
+    success.body = [NSJSONSerialization dataWithJSONObject:@{ @"url": @"https://example.app.link/recovered" }
+                                                   options:0 error:nil];
+    [self scriptSteps:@[ refused, success ]];
+
+    NSString *url = nil;
+    XCTAssertNil([self shortURLErrorWithURL:&url]);
+    XCTAssertEqualObjects(url, @"https://example.app.link/recovered");
+    XCTAssertEqual([self attempts], (NSUInteger)2);
 }
 
 - (void)testVPNShapedErrorWithoutVPNIsARetriedTransportError {
@@ -633,8 +649,19 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
     XCTAssertEqual([self attemptsToEndpoint:@"/v3/events/open"], (NSUInteger)(1 + kScenarioRetryCount));
 }
 
-- (void)testDeepLinkHTTPErrorDoesNotSendOpen {
-    [self scriptStatus:400 body:nil];
+// Scripts `failure` for each of `failures` /v3/deeplink attempts and a 200 for the open that follows,
+// resolves a link and returns the error its callback receives once the queue has drained.
+- (NSError *)deepLinkErrorAfterFailures:(NSUInteger)failures step:(BNCScenarioStep *)failure {
+    BNCScenarioStep *success = [BNCScenarioStep new];
+    success.status = 200;
+    success.body = [NSJSONSerialization dataWithJSONObject:@{} options:0 error:nil];
+    NSMutableArray<BNCScenarioStep *> *steps = [NSMutableArray array];
+    for (NSUInteger i = 0; i < failures; i++) {
+        [steps addObject:failure];
+    }
+    [steps addObject:success];
+    [self scriptSteps:steps];
+    [self.branch setValue:@NO forKey:@"openSentThisForegroundPeriod"];
 
     XCTestExpectation *calledBack = [self expectationWithDescription:@"deep link callback"];
     __block NSError *deliveredError = nil;
@@ -646,11 +673,57 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
     [self waitForExpectations:@[ calledBack ] timeout:10];
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
     XCTAssertTrue([self queueDidDrainWithin:5], @"the request queue did not drain");
+    return deliveredError;
+}
 
-    [self assertBranchError:deliveredError code:BNCBadRequestError retryable:NO
-                     reason:@"HTTP status code 400" attempts:1];
+- (void)testDeepLinkClientErrorFailsTheCallbackAndSendsOneOpen {
+    BNCScenarioStep *failure = [BNCScenarioStep new];
+    failure.status = 400;
+
+    NSError *error = [self deepLinkErrorAfterFailures:1 step:failure];
+
+    [self assertBranchError:error code:BNCBadRequestError retryable:NO
+                     reason:@"HTTP status code 400" attempts:2];
     XCTAssertEqual([self attemptsToEndpoint:@"/v3/deeplink"], (NSUInteger)1);
-    XCTAssertEqual([self attemptsToEndpoint:@"/v3/events/open"], (NSUInteger)0);
+    XCTAssertEqual([self attemptsToEndpoint:@"/v3/events/open"], (NSUInteger)1);
+}
+
+- (void)testDeepLinkServerErrorWithHTMLBodyFailsTheCallbackAndSendsOneOpen {
+    BNCScenarioStep *failure = [BNCScenarioStep new];
+    failure.status = 503;
+    failure.body = [@"<html><body>503 Service Unavailable</body></html>" dataUsingEncoding:NSUTF8StringEncoding];
+
+    NSError *error = [self deepLinkErrorAfterFailures:1 + kScenarioRetryCount step:failure];
+
+    [self assertBranchError:error code:BNCServerProblemError retryable:YES
+                     reason:@"HTTP status code 503" attempts:2 + kScenarioRetryCount];
+    XCTAssertEqual([self attemptsToEndpoint:@"/v3/deeplink"], (NSUInteger)(1 + kScenarioRetryCount));
+    XCTAssertEqual([self attemptsToEndpoint:@"/v3/events/open"], (NSUInteger)1);
+}
+
+- (void)testDeepLinkTransportErrorFailsTheCallbackAndSendsOneOpen {
+    BNCScenarioStep *failure = [BNCScenarioStep new];
+    failure.error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil];
+
+    NSError *error = [self deepLinkErrorAfterFailures:1 + kScenarioRetryCount step:failure];
+
+    [self assertError:error domain:NSURLErrorDomain code:NSURLErrorTimedOut
+            retryable:YES attempts:2 + kScenarioRetryCount];
+    XCTAssertEqual([self attemptsToEndpoint:@"/v3/events/open"], (NSUInteger)1);
+}
+
+- (void)testSpotlightIndexingWithNoObjectIsAGeneralError {
+    __block NSError *deliveredError = nil;
+    BranchUniversalObject *missing = nil;
+    [self.branch indexOnSpotlightWithBranchUniversalObject:missing
+                                            linkProperties:[BranchLinkProperties new]
+                                                completion:^(BranchUniversalObject *object, NSString *url, NSError *error) {
+        deliveredError = error;
+    }];
+
+    [self assertBranchError:deliveredError code:BNCGeneralError retryable:NO
+                     reason:@"-[Branch indexOnSpotlightWithBranchUniversalObject:linkProperties:completion:] requires a BranchUniversalObject."
+                   attempts:0];
 }
 
 - (void)testShortURLHTTPErrorReturnsLongLinkAndError {
@@ -700,7 +773,7 @@ static NSMutableArray<NSString *> *gScenarioRequestURLs = nil;
     [self assertError:deliveredError domain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet
             retryable:YES attempts:0];
     XCTAssertEqualObjects(deliveredError.localizedDescription, @"The Internet connection appears to be offline.");
-    XCTAssertEqualObjects(deliveredError.localizedFailureReason, @"No connectivity");
+    XCTAssertEqualObjects(deliveredError.localizedFailureReason, @"-[BranchEvent logEventWithCompletion:] did not send the event because the device is offline.");
 }
 
 @end

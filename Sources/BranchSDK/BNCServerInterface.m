@@ -126,22 +126,14 @@
             NSInteger status = [serverResponse.statusCode integerValue];
             NSError *underlyingError = operation.error;
 
-            // On the first attempt, a transport error shaped like a DNS or VPN ad blocker is delivered at once, without retries.
-            if (retryNumber == 0 && underlyingError) {
-                NSError *blockerError = nil;
-                if ([NSError branchDNSBlockingError:underlyingError]) {
-                    blockerError = [NSError branchErrorWithCode:BNCDNSAdBlockerError error:underlyingError];
-                    [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible DNS Ad Blocker. Giving up on request. Underlying error: %@", underlyingError] error:blockerError];
-                } else if ([NSError branchVPNBlockingError:underlyingError]) {
-                    blockerError = [NSError branchErrorWithCode:BNCVPNAdBlockerError error:underlyingError];
-                    [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible VPN Ad Blocker. Giving up on request. Underlying error: %@", underlyingError] error:blockerError];
+            // On the first attempt, a transport error shaped like a DNS ad blocker is delivered at once, without retries.
+            if (retryNumber == 0 && [NSError branchDNSBlockingError:underlyingError]) {
+                NSError *blockerError = [NSError branchErrorWithCode:BNCDNSAdBlockerError error:underlyingError];
+                [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible DNS Ad Blocker. Giving up on request. Underlying error: %@", underlyingError] error:blockerError];
+                if (callback) {
+                    callback(serverResponse, blockerError);
                 }
-                if (blockerError) {
-                    if (callback) {
-                        callback(serverResponse, blockerError);
-                    }
-                    return;
-                }
+                return;
             }
 
             // Retry request if appropriate
@@ -185,6 +177,10 @@
                                                                   code:serverCode
                                                               userInfo:@{ NSLocalizedDescriptionKey: serverMessage }];
                         }
+                    } else if ([NSError branchVPNBlockingError:underlyingError]) {
+                        // A refused connection on a VPN can be temporary, so it is only reported as a blocker after the retries.
+                        [[BranchLogger shared] logError:[NSString stringWithFormat:@"Possible VPN Ad Blocker. Underlying error: %@", underlyingError] error:nil];
+                        underlyingError = [NSError branchErrorWithCode:BNCVPNAdBlockerError error:underlyingError];
                     }
 
                     [[BranchLogger shared] logError: [NSString stringWithFormat:@"Giving up on request with HTTP status code %ld", (long)status] error:underlyingError];
