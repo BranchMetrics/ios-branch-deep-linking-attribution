@@ -24,7 +24,7 @@
 - (void)setSceneDeepLinkHandler:(callbackWithParamsAndScene)handler forSceneIdentifier:(NSString *)sceneIdentifier;
 - (callbackWithParamsAndScene)fallbackDeepLinkHandler;
 - (void)requestDeepLinkDataForDeliveredLink:(NSString *)branchLink sceneIdentifier:(NSString *)sceneIdentifier;
-- (BranchRequestOpen *)openRequestCallingHandler:(BOOL)callHandler;
+- (BranchRequestOpen *)openRequest;
 @end
 
 @interface BNCServerRequestQueue (SceneCallbackTest)
@@ -423,33 +423,13 @@ static NSString * const kSceneCallbackSessionParams = @"{\"+clicked_branch_link\
     XCTAssertFalse(firstHandlerCalled);
 }
 
-- (void)testForegroundOpenGoesToLatestSceneHandlerWithNilScene {
-    __block BOOL firstHandlerCalled = NO;
-    __block BOOL sceneWasNil = NO;
-    XCTestExpectation *called = [self expectationWithDescription:@"latest scene handler called for the open"];
-    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
-        firstHandlerCalled = YES;
-    } forSceneIdentifier:@"scene-first"];
-    [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
-        sceneWasNil = (callbackScene == nil);
-        [called fulfill];
-    } forSceneIdentifier:@"scene-second"];
-
-    BranchRequestOpen *open = [self.branch openRequestCallingHandler:YES];
-    open.callback(YES, nil);
-    [self waitForExpectations:@[called] timeout:5.0];
-
-    XCTAssertTrue(sceneWasNil);
-    XCTAssertFalse(firstHandlerCalled);
-}
-
-- (void)testOpenNotFromForegroundCallsNoHandler {
+- (void)testOpenCallsNoSceneHandler {
     __block BOOL handlerCalled = NO;
     [self.branch setSceneDeepLinkHandler:^(NSDictionary *params, NSError *error, UIScene *callbackScene) {
         handlerCalled = YES;
     } forSceneIdentifier:@"scene-first"];
 
-    BranchRequestOpen *open = [self.branch openRequestCallingHandler:NO];
+    BranchRequestOpen *open = [self.branch openRequest];
     open.callback(YES, nil);
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
 
